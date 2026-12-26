@@ -8,6 +8,7 @@ import {
 
 const ASSET_FILES = {
   sleeper: '/assets/sleeper.png',
+  sleeper_bed: '/assets/sleeper_bed.png',
   hunter: '/assets/hunter.png',
   hunter_2: '/assets/hunter_2.png',
   hunter_3: '/assets/hunter_3.png',
@@ -65,9 +66,15 @@ const ASSET_FILES = {
   drop_hourglass: '/assets/drop_hourglass.png',
   drop_book: '/assets/drop_book.png',
   drop_boots: '/assets/drop_boots.png',
-  // Seamless floors
+  // Seamless floors & walls
   floor_room: '/assets/floor_room.jpg',
   floor_hall: '/assets/floor_hall.jpg',
+  wall: '/assets/wall.jpg',
+  // Map zones, broken door & projectiles
+  heal_zone: '/assets/heal_zone.png',
+  door_broken: '/assets/door_broken.png',
+  proj_1: '/assets/proj_1.png',
+  proj_2: '/assets/proj_2.png',
 };
 
 export class GameRenderer {
@@ -102,7 +109,7 @@ export class GameRenderer {
       const img = new Image();
       img.onload = () => {
         this.images[key] = img;
-        if (key === 'floor_room' || key === 'floor_hall') {
+        if (key === 'floor_room' || key === 'floor_hall' || key === 'wall') {
           this.patterns[key] = this.ctx.createPattern(img, 'repeat');
         }
         done++;
@@ -119,13 +126,18 @@ export class GameRenderer {
   getSmoothXY(key, x, y, dt) {
     let cur = this.smoothPos.get(key);
     if (!cur || Math.hypot(x - cur.x, y - cur.y) > 180) {
-      cur = { x, y };
+      cur = { x, y, angle: 0 };
       this.smoothPos.set(key, cur);
       return cur;
     }
+    const dx = x - cur.x;
+    const dy = y - cur.y;
+    if (dx * dx + dy * dy > 0.25) {
+      cur.angle = Math.atan2(dy, dx);
+    }
     const alpha = Math.min(1, dt * 22);
-    cur.x += (x - cur.x) * alpha;
-    cur.y += (y - cur.y) * alpha;
+    cur.x += dx * alpha;
+    cur.y += dy * alpha;
     return cur;
   }
 
@@ -252,17 +264,23 @@ export class GameRenderer {
       const sy = sp.ty * TILE_SIZE;
       const isCurrentSpawn = state.hunter.spawnIdx === sp.id;
       ctx.save();
-      ctx.fillStyle = isCurrentSpawn && state.hunter.locked
-        ? 'rgba(158, 48, 48, 0.30)'
-        : 'rgba(120, 44, 44, 0.18)';
-      ctx.fillRect(sx, sy, TILE_SIZE * 2, TILE_SIZE);
-      ctx.strokeStyle = 'rgba(175, 65, 65, 0.55)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(sx + 2, sy + 2, TILE_SIZE * 2 - 4, TILE_SIZE - 4);
-      ctx.fillStyle = 'rgba(220, 150, 150, 0.65)';
-      ctx.font = '600 11px "Noto Sans TC", sans-serif';
+      const hzImg = this.images.heal_zone;
+      if (hzImg) {
+        ctx.globalAlpha = isCurrentSpawn && state.hunter.locked ? 0.96 : 0.82;
+        ctx.drawImage(hzImg, sx - 2, sy - 2, TILE_SIZE * 2 + 4, TILE_SIZE + 4);
+        ctx.globalAlpha = 1;
+      } else {
+        ctx.fillStyle = isCurrentSpawn && state.hunter.locked
+          ? 'rgba(158, 48, 48, 0.30)'
+          : 'rgba(120, 44, 44, 0.18)';
+        ctx.fillRect(sx, sy, TILE_SIZE * 2, TILE_SIZE);
+      }
+      ctx.fillStyle = 'rgba(10, 12, 16, 0.72)';
+      ctx.fillRect(sx + 10, sy + TILE_SIZE - 16, TILE_SIZE * 2 - 20, 14);
+      ctx.fillStyle = 'rgba(235, 195, 195, 0.92)';
+      ctx.font = '600 10.5px "Noto Sans TC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(sp.name + ' (回血)', sx + TILE_SIZE, sy + TILE_SIZE / 2 + 4);
+      ctx.fillText(sp.name + ' (回血)', sx + TILE_SIZE, sy + TILE_SIZE - 5);
       ctx.restore();
     }
 
@@ -357,20 +375,24 @@ export class GameRenderer {
       ctx.fillText(label, rx + 6, ry + 14);
     }
 
-    // 5. Walls
-    ctx.fillStyle = '#252a31';
-    ctx.strokeStyle = '#14171c';
+    // 5. Walls (modern concrete wall texture)
+    const wallImg = this.images.wall;
+    ctx.strokeStyle = 'rgba(10, 13, 18, 0.75)';
     ctx.lineWidth = 1;
     for (let y = 0; y < MAP_ROWS; y++) {
       for (let x = 0; x < MAP_COLS; x++) {
         if (this.grid[y][x] === T_WALL) {
           const px = x * TILE_SIZE;
           const py = y * TILE_SIZE;
-          ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-          ctx.fillStyle = '#313842';
-          ctx.fillRect(px + 2, py + 2, TILE_SIZE - 4, 6);
-          ctx.fillStyle = '#252a31';
-          ctx.strokeRect(px, py, TILE_SIZE, TILE_SIZE);
+          if (wallImg) {
+            ctx.drawImage(wallImg, px, py, TILE_SIZE, TILE_SIZE);
+            ctx.fillStyle = 'rgba(10, 14, 20, 0.24)';
+            ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+          } else {
+            ctx.fillStyle = '#252a31';
+            ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+          }
+          ctx.strokeRect(px + 0.5, py + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
         }
       }
     }
@@ -401,15 +423,20 @@ export class GameRenderer {
     // 9. Projectiles & Electromagnetic Coil Arcs
     for (const p of state.projectiles) {
       const pp = this.getSmoothXY('p_' + p.id, p.x, p.y, dt);
+      const pImg = p.lv >= 6 ? this.images.proj_2 : this.images.proj_1;
       ctx.save();
-      const radius = Math.min(7, 3.2 + p.lv * 0.35);
-      ctx.fillStyle = p.lv >= 6 ? '#d98c3a' : '#d6c18f';
-      ctx.beginPath();
-      ctx.arc(pp.x, pp.y, radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#4a3519';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
+      ctx.translate(pp.x, pp.y);
+      if (pImg) {
+        ctx.rotate(pp.angle || 0);
+        const sz = p.lv >= 6 ? 26 : Math.min(22, 16 + p.lv * 0.9);
+        ctx.drawImage(pImg, -sz / 2, -sz / 2, sz, sz);
+      } else {
+        const radius = Math.min(7, 3.2 + p.lv * 0.35);
+        ctx.fillStyle = p.lv >= 6 ? '#d98c3a' : '#d6c18f';
+        ctx.beginPath();
+        ctx.arc(0, 0, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
@@ -569,8 +596,17 @@ export class GameRenderer {
     const horiz = (def.facing === 'N' || def.facing === 'S');
 
     if (rState.doorBroken) {
-      ctx.fillStyle = 'rgba(72, 46, 32, 0.45)';
-      ctx.fillRect(px + 6, py + 6, TILE_SIZE - 12, TILE_SIZE - 12);
+      const brokenImg = this.images.door_broken;
+      if (brokenImg) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        if (!horiz) ctx.rotate(Math.PI / 2);
+        ctx.drawImage(brokenImg, -TILE_SIZE * 0.52, -TILE_SIZE * 0.52, TILE_SIZE * 1.04, TILE_SIZE * 1.04);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = 'rgba(72, 46, 32, 0.45)';
+        ctx.fillRect(px + 6, py + 6, TILE_SIZE - 12, TILE_SIZE - 12);
+      }
       return;
     }
 
@@ -639,13 +675,15 @@ export class GameRenderer {
 
     const owner = rState.ownerId ? state.sleepers.find(s => s.id === rState.ownerId) : null;
     if (owner && owner.alive && owner.state === 'sleeping') {
-      ctx.fillStyle = '#38302a';
-      ctx.beginPath();
-      ctx.arc(px + TILE_SIZE / 2, py + 17, 8.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#c8a258';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+      const sbImg = this.images.sleeper_bed;
+      if (sbImg) {
+        ctx.drawImage(sbImg, px + 2, py + 1, TILE_SIZE - 4, TILE_SIZE - 4);
+      } else {
+        ctx.fillStyle = '#38302a';
+        ctx.beginPath();
+        ctx.arc(px + TILE_SIZE / 2, py + 17, 8.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       ctx.fillStyle = 'rgba(15, 18, 22, 0.86)';
       ctx.fillRect(px + 7, py + TILE_SIZE - 15, TILE_SIZE - 14, 13);
@@ -668,8 +706,7 @@ export class GameRenderer {
     ctx.save();
     ctx.translate(cx, cy);
     if (b.type === 'turret') {
-      const angleOffset = spriteKey === 'turret' ? Math.PI / 2 : 0;
-      ctx.rotate(b.angle + angleOffset);
+      ctx.rotate(b.angle);
     }
     if (img) {
       ctx.drawImage(img, -TILE_SIZE * 0.47, -TILE_SIZE * 0.47, TILE_SIZE * 0.94, TILE_SIZE * 0.94);
@@ -783,7 +820,7 @@ export class GameRenderer {
 
     const spriteKey = getHunterSpriteKey(h.lv);
     const img = this.images[spriteKey] || this.images.hunter;
-    const angleOffset = spriteKey === 'hunter_3' ? -Math.PI / 2 : Math.PI / 2;
+    const angleOffset = spriteKey === 'hunter_3' ? Math.PI / 2 : -Math.PI / 2;
 
     ctx.save();
     ctx.rotate(h.facing + angleOffset);
