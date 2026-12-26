@@ -1,7 +1,7 @@
 import {
   TILE_SIZE, ROOM_DEFS,
   BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
-  GADGET_DEFS, HUNTER_DROP_DEFS,
+  GADGET_DEFS, HUNTER_DROP_DEFS, MYSTERY_BOX_COST,
   getBuildingSpriteKey, getHunterTitle,
 } from './constants.js';
 import { GameEngine } from './engine.js';
@@ -64,7 +64,7 @@ function showToast(text) {
   el.textContent = text;
   el.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
 }
 
 function pushFeed(text, alert = false) {
@@ -161,7 +161,6 @@ function startMatchmaking() {
 
   matchWs.addEventListener('close', () => {
     if (!$('btn-match-cancel').classList.contains('hidden')) {
-      // Closed unexpectedly before matched
       clearInterval(matchTimerInt);
     }
   });
@@ -377,7 +376,11 @@ function processEvents(events) {
     if (ev.type === 'bedClaim') {
       if (ev.sleeperId === playerId) {
         sound.playBedClaim();
-        pushFeed(`已進入 ${ev.roomName} 並上鎖房門，開始賺取金幣`);
+        let extra = '';
+        if (ev.hasGrave) extra += '（幸運古碑房，金幣產出 +20%）';
+        if (ev.inherited > 0) extra += `（繼承 ${ev.inherited} 件遺留設施）`;
+        pushFeed(`已進入 ${ev.roomName} 並上鎖房門，開始賺取金幣${extra}`);
+        if (extra) showToast(`入住成功${extra}`);
         renderer.cam.lockedToPlayer = false;
       }
     } else if (ev.type === 'huntStart') {
@@ -391,7 +394,6 @@ function processEvents(events) {
       } else {
         renderer.addFloater(px, py - 10, '免疫', '#d4af64');
       }
-      // Play sound if near camera
       if (Math.hypot(px - renderer.cam.x, py - renderer.cam.y) < 520) {
         sound.playDoorHit();
       }
@@ -401,8 +403,30 @@ function processEvents(events) {
     } else if (ev.type === 'sleeperKilled') {
       sound.playKill();
       const extra = ev.destroyedCount > 0 ? `（摧毀 ${ev.destroyedCount} 設施 +${ev.xpGained} XP）` : '';
-      pushFeed(`${ev.name} 已被獵夢者淘汰！${extra}`, true);
+      const cond = ev.condolence > 0 ? ` · 節哀順變 +${ev.condolence} 金` : '';
+      pushFeed(`${ev.name} 已被獵夢者淘汰！${extra}${cond}`, true);
       renderer.addFloater(ev.x, ev.y - 16, `淘汰 +${ev.xpGained || 150} XP`, '#d85b5b');
+      if (ev.sleeperId === playerId) {
+        closeTileModal();
+        renderer.cam.lockedToPlayer = false;
+      }
+    } else if (ev.type === 'minionSpawn') {
+      sound.playHunterSkill();
+      pushFeed(`${ev.name} 化為倀鬼現身走廊，協助獵夢者攻門！`, true);
+      renderer.addFloater(ev.x, ev.y - 18, '倀鬼甦醒', '#d9a0b8');
+      renderer.addShockwave(ev.x, ev.y, 70, 'rgba(156, 70, 104, 0.78)');
+    } else if (ev.type === 'minionBanished') {
+      pushFeed(`${ev.name} 已被炮台擊退（22 秒後重生）`);
+      renderer.addFloater(ev.x, ev.y - 16, '擊退倀鬼', '#d4af64');
+    } else if (ev.type === 'relicSmash') {
+      sound.playDoorHit();
+      pushFeed(`獵夢者砸毀空房遺留設施，獲得 +${ev.xp} XP`);
+      renderer.addFloater(ev.x, ev.y - 16, `+${ev.xp} XP`, '#e8c488');
+    } else if (ev.type === 'mysteryResult') {
+      sound.playUpgrade();
+      pushFeed(`神秘魔盒：${ev.text}`);
+      renderer.addFloater(ev.x, ev.y - 20, ev.text, '#ebd299');
+      if (ev.sleeperId === playerId) showToast(`魔盒開啟：${ev.text}`);
     } else if (ev.type === 'hunterLevelUp') {
       sound.playHunterLevelUp();
       pushFeed(`獵夢者升級至 Lv.${ev.lv}！`, true);
@@ -458,7 +482,9 @@ function formatTime(sec) {
 
 function updateHud(state) {
   const aliveCount = state.sleepers.filter(s => s.alive).length;
-  $('hud-alive-count').textContent = `存活躺平者 ${aliveCount} / ${state.sleepers.length} · ${formatTime(state.elapsed)}`;
+  const minionCount = state.minions ? state.minions.length : 0;
+  const minionSuffix = minionCount > 0 ? ` · 倀鬼 ${minionCount}` : '';
+  $('hud-alive-count').textContent = `存活躺平者 ${aliveCount} / ${state.sleepers.length}${minionSuffix} · ${formatTime(state.elapsed)}`;
 
   const banner = $('hud-phase-banner');
   if (state.phase === 'prep') {
@@ -502,16 +528,19 @@ function updateHud(state) {
         if (b.type === 'console') pps += CONSOLE_LEVELS[b.lv].pps;
         if (b.type === 'mine') gps += MINE_LEVELS[b.lv].gps;
       }
+      if (myRoom.hasGrave) gps = Math.round(gps * 1.2);
     }
     $('hud-gps').textContent = `+${gps}/s`;
     $('hud-pps').textContent = `+${pps}/s`;
 
     $('hud-hunter-bar').classList.add('hidden');
+    const hintEl = $('hud-walk-hint');
     if (me.state === 'walking' && me.alive) {
-      $('hud-walk-hint').classList.remove('hidden');
+      hintEl.textContent = '使用 WASD / 方向鍵或點擊走廊移動，進入任意房間靠近床鋪自動上床並關門';
+      hintEl.classList.remove('hidden');
       $('hud-sleeper-bar').classList.add('hidden');
     } else if (me.state === 'sleeping' && myRoom && me.alive) {
-      $('hud-walk-hint').classList.add('hidden');
+      hintEl.classList.add('hidden');
       $('hud-sleeper-bar').classList.remove('hidden');
 
       // Bed quick button
@@ -547,8 +576,12 @@ function updateHud(state) {
       // Repair skill
       $('act-repair-door').disabled = myRoom.doorBroken || me.repairCd > 0;
       $('lbl-repair-cd').textContent = me.repairCd > 0 ? `冷卻 ${Math.ceil(me.repairCd)}s` : '就緒（4秒回35%）';
+    } else if (!me.alive) {
+      hintEl.textContent = '已陣亡 · 拖曳畫面可自由觀戰，你已化為倀鬼協助獵夢者';
+      hintEl.classList.remove('hidden');
+      $('hud-sleeper-bar').classList.add('hidden');
     } else {
-      $('hud-walk-hint').classList.add('hidden');
+      hintEl.classList.add('hidden');
       $('hud-sleeper-bar').classList.add('hidden');
     }
   }
@@ -603,6 +636,13 @@ function openBuildModal(tx, ty) {
   modal.classList.remove('hidden');
 }
 
+function formatGadgetCost(g) {
+  const parts = [];
+  if (g.costGold > 0) parts.push(`${g.costGold} 金`);
+  if (g.costPower > 0) parts.push(`${g.costPower} 電`);
+  return parts.join(' + ') || '免費';
+}
+
 function renderBuildList(container, tx, ty, me, room) {
   const repairCount = room.buildings.filter(b => b.type === 'repair').length;
   const groups = [
@@ -612,7 +652,7 @@ function renderBuildList(container, tx, ty, me, room) {
         {
           type: 'turret', name: '防禦炮台', img: '/assets/turret.png',
           cost: `${TURRET_LEVELS[1].costGold} 金`,
-          desc: `自動鎖定並射擊獵夢者（傷害 ${TURRET_LEVELS[1].dmg}，升級進化模型）`,
+          desc: `自動鎖定並射擊獵夢者與倀鬼（傷害 ${TURRET_LEVELS[1].dmg}，升級進化模型）`,
           can: me.gold >= TURRET_LEVELS[1].costGold,
         },
         {
@@ -641,9 +681,9 @@ function renderBuildList(container, tx, ty, me, room) {
         const built = room.buildings.some(b => b.type === g.id);
         return {
           type: g.id, name: g.name + (built ? '（已建）' : ''), img: `/assets/${g.sprite}.png`,
-          cost: `${g.costPower} 電`,
+          cost: formatGadgetCost(g),
           desc: g.desc,
-          can: !built && me.power >= g.costPower,
+          can: !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0),
         };
       }),
     },
@@ -653,9 +693,9 @@ function renderBuildList(container, tx, ty, me, room) {
         const built = room.buildings.some(b => b.type === g.id);
         return {
           type: g.id, name: g.name + (built ? '（已建）' : ''), img: `/assets/${g.sprite}.png`,
-          cost: `${g.costPower} 電`,
+          cost: formatGadgetCost(g),
           desc: g.desc,
-          can: !built && me.power >= g.costPower,
+          can: !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0),
         };
       }),
     },
@@ -692,7 +732,13 @@ function renderUpgradePanel(container, b, me, room) {
   let table = null;
   let title = '';
   let statDesc = '';
-  if (b.type === 'turret') {
+  let canSell = true;
+
+  if (b.type === 'grave') {
+    title = '聚財古碑（幸運房）';
+    statDesc = '永久提升本房間金幣產出 +20%，不可拆除';
+    canSell = false;
+  } else if (b.type === 'turret') {
     table = TURRET_LEVELS;
     const cur = table[b.lv];
     title = `${cur.name} (Lv.${b.lv})`;
@@ -722,7 +768,7 @@ function renderUpgradePanel(container, b, me, room) {
   const box = document.createElement('div');
   box.className = 'upgrade-box';
 
-  let nextInfo = '已達最高等級或無法升級';
+  let nextInfo = b.type === 'grave' ? '幸運古碑加成生效中' : '已達最高等級或無法升級';
   let canUpgrade = false;
   if (next) {
     const reqOk = !next.reqBed || room.bedLv >= next.reqBed;
@@ -733,12 +779,21 @@ function renderUpgradePanel(container, b, me, room) {
     if (cG > 0) costParts.push(`${cG} 金`);
     if (cP > 0) costParts.push(`${cP} 電`);
     nextInfo = reqOk ? `升級至 ${next.name}：${costParts.join(' + ')}` : `需床鋪 Lv.${next.reqBed}`;
+  } else if (b.type === 'mystery_box') {
+    nextInfo = room.mysteryCd > 0
+      ? `冷卻中（剩餘 ${Math.ceil(room.mysteryCd)} 秒）`
+      : `每次開啟花費 ${MYSTERY_BOX_COST} 金，隨機開出稀有獎勵或空盒`;
   }
 
   const curSprite = getBuildingSpriteKey(b.type, b.lv);
   const nextSprite = next ? getBuildingSpriteKey(b.type, b.lv + 1) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
     ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png" alt="" title="升級後新外觀" />`
+    : '';
+
+  const canRollMystery = b.type === 'mystery_box' && room.mysteryCd <= 0 && me.gold >= MYSTERY_BOX_COST;
+  const mysteryBtnHtml = b.type === 'mystery_box'
+    ? `<button id="btn-tile-mystery" class="btn btn-primary" type="button" ${canRollMystery ? '' : 'disabled'}>${room.mysteryCd > 0 ? `冷卻 ${Math.ceil(room.mysteryCd)}s` : `開啟魔盒（${MYSTERY_BOX_COST} 金）`}</button>`
     : '';
 
   box.innerHTML = `
@@ -751,12 +806,20 @@ function renderUpgradePanel(container, b, me, room) {
       </div>
     </div>
     <div class="upgrade-actions">
+      ${mysteryBtnHtml}
       ${next ? `<button id="btn-tile-up" class="btn btn-primary" type="button" ${canUpgrade ? '' : 'disabled'}>升級</button>` : ''}
-      <button id="btn-tile-sell" class="btn btn-danger" type="button">拆除（退 50%）</button>
+      ${canSell ? `<button id="btn-tile-sell" class="btn btn-danger" type="button">拆除（退 50%）</button>` : ''}
     </div>
   `;
   container.appendChild(box);
 
+  const mysteryBtn = box.querySelector('#btn-tile-mystery');
+  if (mysteryBtn) {
+    mysteryBtn.addEventListener('click', () => {
+      sendCmd({ type: 'rollMysteryBox' });
+      closeTileModal();
+    });
+  }
   const upBtn = box.querySelector('#btn-tile-up');
   if (upBtn) {
     upBtn.addEventListener('click', () => {
@@ -764,10 +827,13 @@ function renderUpgradePanel(container, b, me, room) {
       closeTileModal();
     });
   }
-  box.querySelector('#btn-tile-sell').addEventListener('click', () => {
-    sendCmd({ type: 'sellBuilding', tx: b.tx, ty: b.ty });
-    closeTileModal();
-  });
+  const sellBtn = box.querySelector('#btn-tile-sell');
+  if (sellBtn) {
+    sellBtn.addEventListener('click', () => {
+      sendCmd({ type: 'sellBuilding', tx: b.tx, ty: b.ty });
+      closeTileModal();
+    });
+  }
 }
 
 // ---- Result Overlay ----

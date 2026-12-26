@@ -17,23 +17,24 @@ export const T_WALL = 2;
 export const T_ROOM = 3;
 export const T_DOOR = 4;
 export const T_BED = 5;
-export const T_HEAL = 6; // Hunter edge spawn & healing gate
+export const T_HEAL = 6;
 
-// 10 dorm rooms arranged around a central corridor courtyard
+// 10 varied dorm rooms (6 large 6x4 suites & 4 compact 4x4 rooms)
+// Adjacent doors (101+102, 103+104, 301+302, 303+304) enable original cross-room turret defense!
 export const ROOM_DEFS = [
-  // Top row (4 rooms)
-  { id: 0, name: '101 宿舍', x: 3,  y: 3,  w: 5, h: 4, door: [5, 7],  bed: [4, 3],  facing: 'S' },
-  { id: 1, name: '102 宿舍', x: 11, y: 3,  w: 5, h: 4, door: [13, 7], bed: [12, 3], facing: 'S' },
-  { id: 2, name: '103 宿舍', x: 20, y: 3,  w: 5, h: 4, door: [22, 7], bed: [23, 3], facing: 'S' },
-  { id: 3, name: '104 宿舍', x: 28, y: 3,  w: 5, h: 4, door: [30, 7], bed: [31, 3], facing: 'S' },
-  // Middle sides (2 large rooms)
-  { id: 4, name: '201 宿舍', x: 3,  y: 11, w: 5, h: 4, door: [8, 12],  bed: [3, 12],  facing: 'E' },
-  { id: 5, name: '202 宿舍', x: 28, y: 11, w: 5, h: 4, door: [27, 12], bed: [32, 12], facing: 'W' },
-  // Bottom row (4 rooms)
-  { id: 6, name: '301 宿舍', x: 3,  y: 19, w: 5, h: 4, door: [5, 18],  bed: [4, 22],  facing: 'N' },
-  { id: 7, name: '302 宿舍', x: 11, y: 19, w: 5, h: 4, door: [13, 18], bed: [12, 22], facing: 'N' },
-  { id: 8, name: '303 宿舍', x: 20, y: 19, w: 5, h: 4, door: [22, 18], bed: [23, 22], facing: 'N' },
-  { id: 9, name: '304 宿舍', x: 28, y: 19, w: 5, h: 4, door: [30, 18], bed: [31, 22], facing: 'N' },
+  // Top row
+  { id: 0, name: '101 大宿舍', x: 3,  y: 3,  w: 6, h: 4, door: [8, 7],  bed: [4, 3],  facing: 'S' },
+  { id: 1, name: '102 宿舍',   x: 11, y: 3,  w: 4, h: 4, door: [12, 7], bed: [13, 3], facing: 'S' },
+  { id: 2, name: '103 宿舍',   x: 21, y: 3,  w: 4, h: 4, door: [23, 7], bed: [22, 3], facing: 'S' },
+  { id: 3, name: '104 大宿舍', x: 27, y: 3,  w: 6, h: 4, door: [27, 7], bed: [31, 3], facing: 'S' },
+  // Middle sides (large suites)
+  { id: 4, name: '201 大宿舍', x: 3,  y: 11, w: 6, h: 4, door: [9, 12],  bed: [3, 12],  facing: 'E' },
+  { id: 5, name: '202 大宿舍', x: 27, y: 11, w: 6, h: 4, door: [26, 12], bed: [32, 12], facing: 'W' },
+  // Bottom row
+  { id: 6, name: '301 大宿舍', x: 3,  y: 19, w: 6, h: 4, door: [8, 18],  bed: [4, 22],  facing: 'N' },
+  { id: 7, name: '302 宿舍',   x: 11, y: 19, w: 4, h: 4, door: [12, 18], bed: [13, 22], facing: 'N' },
+  { id: 8, name: '303 宿舍',   x: 21, y: 19, w: 4, h: 4, door: [23, 18], bed: [22, 22], facing: 'N' },
+  { id: 9, name: '304 大宿舍', x: 27, y: 19, w: 6, h: 4, door: [27, 18], bed: [31, 22], facing: 'N' },
 ];
 
 // 4 edge spawn & healing zones for the Hunter
@@ -56,9 +57,9 @@ export const SLEEPER_SPAWNS = [
 
 // Hallway drop spawn candidates for Hunter equipment
 export const DROP_SPAWN_TILES = [
-  { tx: 9,  ty: 9 },  { tx: 17, ty: 9 },  { tx: 26, ty: 9 },
-  { tx: 11, ty: 13 }, { tx: 24, ty: 13 },
-  { tx: 9,  ty: 16 }, { tx: 17, ty: 16 }, { tx: 26, ty: 16 },
+  { tx: 10, ty: 9 },  { tx: 17, ty: 9 },  { tx: 25, ty: 9 },
+  { tx: 12, ty: 13 }, { tx: 23, ty: 13 },
+  { tx: 10, ty: 16 }, { tx: 17, ty: 16 }, { tx: 25, ty: 16 },
   { tx: 17, ty: 5 },  { tx: 17, ty: 21 },
 ];
 
@@ -114,7 +115,7 @@ export const TURRET_LEVELS = [
   { lv: 10, name: '鎮魂重砲',   dmg: 3584, range: 8.0, rate: 0.70, costGold: 4096, costPower: 256, sprite: 'turret_5' },
 ];
 
-// Game Console (Power generator) levels — every level has its own unique model!
+// Game Console levels (Lv.1..5) — every level has its own unique model
 export const CONSOLE_LEVELS = [
   null,
   { lv: 1, name: '舊型電腦',   pps: 0.5, costGold: 200,  costPower: 0, reqBed: 4, sprite: 'console' },
@@ -124,7 +125,7 @@ export const CONSOLE_LEVELS = [
   { lv: 5, name: '高壓發電台', pps: 16,  costGold: 3200, costPower: 0, reqBed: 8, sprite: 'console_5' },
 ];
 
-// Ore Mine levels — every level (Copper/Silver/Gold/Diamond) has its own unique model!
+// Ore Mine levels (Lv.1..4) — every level has its own unique model
 export const MINE_LEVELS = [
   null,
   { lv: 1, name: '銅礦機',   gps: 8,   costGold: 0, costPower: 128,  sprite: 'mine' },
@@ -133,7 +134,7 @@ export const MINE_LEVELS = [
   { lv: 4, name: '鑽石礦機', gps: 512, costGold: 0, costPower: 4096, sprite: 'mine_4' },
 ];
 
-// Repair Bench levels — every level has its own unique model!
+// Repair Bench levels (Lv.1..2) — every level has its own unique model
 export const REPAIR_LEVELS = [
   null,
   { lv: 1, name: '維修台 I',  healPct: 0.02,  costGold: 0, costPower: 64,  sprite: 'repair' },
@@ -184,6 +185,16 @@ export const GADGET_DEFS = {
     sprite: 'shield',
   },
   // 黑科技
+  mystery_box: {
+    id: 'mystery_box',
+    category: 'blacktech',
+    name: '神秘魔盒',
+    desc: '點擊花費 20 金抽獎：隨機開出免費設施、橫財、電力、門回血或炮台超載（冷卻 25 秒）',
+    costGold: 32,
+    costPower: 0,
+    maxPerRoom: 1,
+    sprite: 'mystery_box',
+  },
   spikes: {
     id: 'spikes',
     category: 'blacktech',
@@ -229,7 +240,7 @@ export const GADGET_DEFS = {
     id: 'accelerator',
     category: 'workshop',
     name: '機械加速器',
-    desc: '提升房內所有炮台 +25% 射擊速度',
+    desc: '原版工坊強化：提升房內所有炮台 +50% 射擊速度',
     costGold: 0,
     costPower: 384,
     maxPerRoom: 1,
@@ -239,7 +250,7 @@ export const GADGET_DEFS = {
     id: 'coil',
     category: 'workshop',
     name: '電磁線圈',
-    desc: '獵夢者靠近房門 4.5 格內每秒脈衝電擊，距離越近傷害越高',
+    desc: '獵夢者越靠近房門，全房炮台攻速越快（最高 +40%）且每秒脈衝電擊',
     costGold: 0,
     costPower: 512,
     maxPerRoom: 1,
@@ -247,7 +258,7 @@ export const GADGET_DEFS = {
   },
 };
 
-// Hunter random hallway equipment drops (original Hunter mode mechanic)
+// Hunter random hallway equipment drops (6 original items with 25s TTL)
 export const HUNTER_DROP_DEFS = {
   axe: {
     id: 'axe',
@@ -273,9 +284,20 @@ export const HUNTER_DROP_DEFS = {
     desc: '經驗獲取 +20%',
     sprite: 'drop_hourglass',
   },
+  book: {
+    id: 'book',
+    name: '經驗古書',
+    desc: '立即獲得 +90 經驗',
+    sprite: 'drop_book',
+  },
+  boots: {
+    id: 'boots',
+    name: '疾風鐵靴',
+    desc: '永久移動速度 +8%',
+    sprite: 'drop_boots',
+  },
 };
 
-// Hunter Level Table (Lv 1 .. Lv 13)
 export const HUNTER_LEVELS = [
   null,
   { lv: 1,  maxHp: 360,    atk: 14,    xpNext: 100,  speed: 156 },
@@ -296,8 +318,13 @@ export const HUNTER_LEVELS = [
 export const HUNTER_XP_DOOR_HIT = 12;
 export const HUNTER_XP_KILL = 150;
 export const HUNTER_XP_BUILDING_DESTROY = 18;
-export const HUNTER_DROP_INTERVAL = 26;
+export const HUNTER_XP_RELIC_SMASH = 35;
+export const HUNTER_DROP_INTERVAL = 24;
+export const HUNTER_DROP_TTL = 25;
 export const HUNTER_DROP_MAX = 4;
+
+export const MYSTERY_BOX_COST = 20;
+export const MYSTERY_BOX_CD = 25;
 
 export const SKILL_REPAIR_CD = 30;
 export const SKILL_FRENZY_CD = 18;
@@ -305,7 +332,6 @@ export const SKILL_FRENZY_DUR = 4;
 export const SKILL_SHOCK_CD = 22;
 export const SKILL_SHOCK_DUR = 3;
 
-// ---- Sprite key resolvers (every building & upgrade tier has its own independent model) ----
 export function getBedSpriteKey(lv) {
   return (BED_LEVELS[lv] && BED_LEVELS[lv].sprite) || 'bed';
 }
@@ -319,6 +345,7 @@ export function getBuildingSpriteKey(type, lv = 1) {
   if (type === 'console') return (CONSOLE_LEVELS[lv] && CONSOLE_LEVELS[lv].sprite) || 'console';
   if (type === 'mine') return (MINE_LEVELS[lv] && MINE_LEVELS[lv].sprite) || 'mine';
   if (type === 'repair') return (REPAIR_LEVELS[lv] && REPAIR_LEVELS[lv].sprite) || 'repair';
+  if (type === 'grave') return 'grave';
   if (GADGET_DEFS[type]) return GADGET_DEFS[type].sprite;
   return type;
 }
@@ -335,7 +362,6 @@ export function getHunterTitle(lv) {
   return '陰影行者';
 }
 
-// Build static tile grid once
 export function createMapGrid() {
   const grid = Array.from({ length: MAP_ROWS }, () => new Uint8Array(MAP_COLS));
 

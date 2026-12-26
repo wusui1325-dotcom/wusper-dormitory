@@ -11,6 +11,7 @@ const ASSET_FILES = {
   hunter: '/assets/hunter.png',
   hunter_2: '/assets/hunter_2.png',
   hunter_3: '/assets/hunter_3.png',
+  minion: '/assets/minion.png',
   // Beds (6 independent upgrade models)
   bed: '/assets/bed.png',
   bed_2: '/assets/bed_2.png',
@@ -44,7 +45,7 @@ const ASSET_FILES = {
   // Repair Benches (2 independent upgrade models)
   repair: '/assets/repair.png',
   repair_2: '/assets/repair_2.png',
-  // High-Tech, Black-Tech & Honey Badger Workshop (10 independent models)
+  // High-Tech, Black-Tech, Honey Badger Workshop & Lucky Grave (12 independent models)
   talisman: '/assets/talisman.png',
   fridge: '/assets/fridge.png',
   shield: '/assets/shield.png',
@@ -55,11 +56,15 @@ const ASSET_FILES = {
   watchtower: '/assets/watchtower.png',
   accelerator: '/assets/accelerator.png',
   coil: '/assets/coil.png',
-  // Hunter hallway equipment drops (4 independent models)
+  mystery_box: '/assets/mystery_box.png',
+  grave: '/assets/grave.png',
+  // Hunter hallway equipment drops (6 independent models)
   drop_axe: '/assets/drop_axe.png',
   drop_amulet: '/assets/drop_amulet.png',
   drop_armor: '/assets/drop_armor.png',
   drop_hourglass: '/assets/drop_hourglass.png',
+  drop_book: '/assets/drop_book.png',
+  drop_boots: '/assets/drop_boots.png',
   // Seamless floors
   floor_room: '/assets/floor_room.jpg',
   floor_hall: '/assets/floor_hall.jpg',
@@ -257,6 +262,14 @@ export class GameRenderer {
         ctx.fillRect(rx, ry, rw, rh);
       }
 
+      if (rState.overdriveTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(216, 175, 88, 0.78)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
+        ctx.restore();
+      }
+
       if (isMine && mySleeper.state === 'sleeping') {
         ctx.strokeStyle = 'rgba(200, 162, 88, 0.24)';
         ctx.lineWidth = 1;
@@ -304,10 +317,14 @@ export class GameRenderer {
       }
 
       const owner = rState.ownerId ? state.sleepers.find(s => s.id === rState.ownerId) : null;
-      ctx.fillStyle = isMine ? '#e8cfa0' : 'rgba(220, 215, 205, 0.65)';
+      ctx.fillStyle = isMine ? '#e8cfa0' : (rState.hasGrave ? '#d9bc7a' : 'rgba(220, 215, 205, 0.65)');
       ctx.font = '600 11px "Noto Sans TC", sans-serif';
       ctx.textAlign = 'left';
-      const label = owner ? `${def.name} · ${owner.name}${owner.alive ? '' : ' (陣亡)'}` : `${def.name} · 空房`;
+      const graveTag = rState.hasGrave ? ' [聚財+20%]' : '';
+      const overdriveTag = rState.overdriveTimer > 0 ? ' [超載]' : '';
+      const label = owner
+        ? `${def.name} · ${owner.name}${owner.alive ? '' : ' (陣亡)'}${graveTag}${overdriveTag}`
+        : `${def.name} · 空房${graveTag}`;
       ctx.fillText(label, rx + 6, ry + 14);
     }
 
@@ -341,7 +358,7 @@ export class GameRenderer {
       this.drawBed(ctx, def, rState, state);
 
       for (const b of rState.buildings) {
-        this.drawBuilding(ctx, b);
+        this.drawBuilding(ctx, b, rState);
       }
     }
 
@@ -380,12 +397,17 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 10. Dream Hunter (with level-based evolved models!)
+    // 10. 倀鬼 Minions (fallen sleepers assisting Hunter)
+    if (state.minions && state.minions.length > 0) {
+      this.drawMinions(ctx, state.minions);
+    }
+
+    // 11. Dream Hunter (with level-based evolved models!)
     if (state.hunter.alive) {
       this.drawHunter(ctx, state.hunter, state.prepTimer);
     }
 
-    // 11. Shockwaves & Floating Combat Text
+    // 12. Shockwaves & Floating Combat Text
     for (const sw of this.shockwaves) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife);
@@ -411,14 +433,14 @@ export class GameRenderer {
 
     ctx.restore();
 
-    // 12. Subtle Vignette
+    // 13. Subtle Vignette
     const vig = ctx.createRadialGradient(vw / 2, vh / 2, Math.min(vw, vh) * 0.32, vw / 2, vh / 2, Math.max(vw, vh) * 0.72);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
     vig.addColorStop(1, 'rgba(6,8,10,0.52)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, vw, vh);
 
-    // 13. Top-Right Minimap
+    // 14. Top-Right Minimap
     this.drawMinimap(ctx, vw, state, myPlayerId);
   }
 
@@ -442,12 +464,57 @@ export class GameRenderer {
         ctx.drawImage(img, -19, -19, 38, 38);
       }
 
+      const label = `${def ? def.name : '裝備'} ${dr.ttl}s`;
       ctx.font = '600 10px "Noto Sans TC", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#0a0c0e';
-      ctx.fillText(def ? def.name : '裝備', 1, 31);
-      ctx.fillStyle = '#e8c488';
-      ctx.fillText(def ? def.name : '裝備', 0, 30);
+      ctx.fillText(label, 1, 31);
+      ctx.fillStyle = dr.ttl <= 6 ? '#e07a7a' : '#e8c488';
+      ctx.fillText(label, 0, 30);
+      ctx.restore();
+    }
+  }
+
+  drawMinions(ctx, minions) {
+    const img = this.images.minion;
+    for (const m of minions) {
+      ctx.save();
+      ctx.translate(m.x, m.y);
+
+      ctx.strokeStyle = 'rgba(156, 70, 104, 0.55)';
+      ctx.fillStyle = 'rgba(92, 34, 58, 0.22)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.save();
+      // minion.png has outstretched hands facing DOWN (+PI/2 -> offset -PI/2)
+      ctx.rotate(m.facing - Math.PI / 2);
+      if (img) {
+        ctx.drawImage(img, -23, -23, 46, 46);
+      } else {
+        ctx.fillStyle = '#7a3552';
+        ctx.beginPath();
+        ctx.arc(0, 0, 15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      ctx.font = '600 10.5px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#090a0d';
+      ctx.fillText(m.name, 1, -30);
+      ctx.fillStyle = '#d9a0b8';
+      ctx.fillText(m.name, 0, -31);
+
+      const bw = 42;
+      const ratio = Math.max(0, Math.min(1, m.hp / m.maxHp));
+      ctx.fillStyle = 'rgba(10, 12, 16, 0.85)';
+      ctx.fillRect(-bw / 2, -26, bw, 5);
+      ctx.fillStyle = '#a8486c';
+      ctx.fillRect(-bw / 2 + 1, -25, (bw - 2) * ratio, 3);
       ctx.restore();
     }
   }
@@ -551,7 +618,7 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  drawBuilding(ctx, b) {
+  drawBuilding(ctx, b, rState) {
     const px = b.tx * TILE_SIZE;
     const py = b.ty * TILE_SIZE;
     const cx = px + TILE_SIZE / 2;
@@ -573,6 +640,27 @@ export class GameRenderer {
       ctx.fillRect(-18, -18, 36, 36);
     }
     ctx.restore();
+
+    // Mystery Box ready indicator
+    if (b.type === 'mystery_box' && rState && rState.mysteryCd <= 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(216, 178, 92, 0.72)';
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+      ctx.restore();
+    }
+
+    // Abandoned pre-spawned fixture badge
+    if (b.abandoned) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(18, 22, 28, 0.85)';
+      ctx.fillRect(px + 2, py + 2, 26, 12);
+      ctx.fillStyle = '#c8b482';
+      ctx.font = '700 9px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('遺留', px + 15, py + 11);
+      ctx.restore();
+    }
 
     if (b.stunTimer > 0) {
       ctx.save();
@@ -723,6 +811,8 @@ export class GameRenderer {
         ctx.fillStyle = 'rgba(200, 162, 88, 0.55)';
       } else if (owner && owner.alive) {
         ctx.fillStyle = 'rgba(92, 130, 106, 0.45)';
+      } else if (rState.hasGrave) {
+        ctx.fillStyle = 'rgba(182, 148, 76, 0.35)';
       } else {
         ctx.fillStyle = 'rgba(65, 72, 82, 0.35)';
       }
@@ -734,6 +824,16 @@ export class GameRenderer {
       for (const dr of state.drops) {
         ctx.fillStyle = '#d4af64';
         ctx.fillRect(mx + dr.x * sx - 2, my + dr.y * sy - 2, 4, 4);
+      }
+    }
+
+    // Minions on minimap
+    if (state.minions) {
+      for (const m of state.minions) {
+        ctx.fillStyle = '#a8486c';
+        ctx.beginPath();
+        ctx.arc(mx + m.x * sx, my + m.y * sy, 2.7, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
 
