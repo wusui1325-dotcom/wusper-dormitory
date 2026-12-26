@@ -1,23 +1,66 @@
 import {
   TILE_SIZE, MAP_COLS, MAP_ROWS, WORLD_W, WORLD_H,
   T_HALL, T_WALL, T_ROOM, T_DOOR, T_BED, T_HEAL,
-  ROOM_DEFS, HUNTER_SPAWNS, DOOR_LEVELS, TURRET_LEVELS,
+  ROOM_DEFS, HUNTER_SPAWNS, DOOR_LEVELS, TURRET_LEVELS, HUNTER_DROP_DEFS,
+  getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   createMapGrid,
 } from './constants.js';
 
 const ASSET_FILES = {
   sleeper: '/assets/sleeper.png',
   hunter: '/assets/hunter.png',
+  hunter_2: '/assets/hunter_2.png',
+  hunter_3: '/assets/hunter_3.png',
+  // Beds (6 independent upgrade models)
   bed: '/assets/bed.png',
+  bed_2: '/assets/bed_2.png',
+  bed_3: '/assets/bed_3.png',
+  bed_4: '/assets/bed_4.png',
+  bed_5: '/assets/bed_5.png',
+  bed_6: '/assets/bed_6.png',
+  // Doors (5 independent upgrade models)
+  door_1: '/assets/door_1.png',
+  door_2: '/assets/door_2.png',
+  door_3: '/assets/door_3.png',
+  door_4: '/assets/door_4.png',
+  door_5: '/assets/door_5.png',
+  // Turrets (5 independent upgrade models)
   turret: '/assets/turret.png',
+  turret_2: '/assets/turret_2.png',
+  turret_3: '/assets/turret_3.png',
+  turret_4: '/assets/turret_4.png',
+  turret_5: '/assets/turret_5.png',
+  // Consoles (5 independent upgrade models)
   console: '/assets/console.png',
-  repair: '/assets/repair.png',
+  console_2: '/assets/console_2.png',
+  console_3: '/assets/console_3.png',
+  console_4: '/assets/console_4.png',
+  console_5: '/assets/console_5.png',
+  // Mines (4 independent upgrade models)
   mine: '/assets/mine.png',
+  mine_2: '/assets/mine_2.png',
+  mine_3: '/assets/mine_3.png',
+  mine_4: '/assets/mine_4.png',
+  // Repair Benches (2 independent upgrade models)
+  repair: '/assets/repair.png',
+  repair_2: '/assets/repair_2.png',
+  // High-Tech, Black-Tech & Honey Badger Workshop (10 independent models)
   talisman: '/assets/talisman.png',
   fridge: '/assets/fridge.png',
   shield: '/assets/shield.png',
   atm: '/assets/atm.png',
   trap: '/assets/trap.png',
+  spikes: '/assets/spikes.png',
+  guillotine: '/assets/guillotine.png',
+  watchtower: '/assets/watchtower.png',
+  accelerator: '/assets/accelerator.png',
+  coil: '/assets/coil.png',
+  // Hunter hallway equipment drops (4 independent models)
+  drop_axe: '/assets/drop_axe.png',
+  drop_amulet: '/assets/drop_amulet.png',
+  drop_armor: '/assets/drop_armor.png',
+  drop_hourglass: '/assets/drop_hourglass.png',
+  // Seamless floors
   floor_room: '/assets/floor_room.jpg',
   floor_hall: '/assets/floor_hall.jpg',
 };
@@ -37,9 +80,10 @@ export class GameRenderer {
       zoom: 1.0,
       lockedToPlayer: true,
     };
-    this.selectedTile = null; // { tx, ty }
-    this.floaters = [];       // [{ x, y, text, color, life, maxLife }]
-    this.shockwaves = [];     // [{ x, y, r, maxR, color, life }]
+    this.selectedTile = null;
+    this.floaters = [];
+    this.shockwaves = [];
+    this.arcs = [];
     this.loadAssets();
   }
 
@@ -61,11 +105,15 @@ export class GameRenderer {
   }
 
   addFloater(x, y, text, color = '#e6e1d6') {
-    this.floaters.push({ x, y, text, color, life: 1.1, maxLife: 1.1 });
+    this.floaters.push({ x, y, text, color, life: 1.15, maxLife: 1.15 });
   }
 
   addShockwave(x, y, maxR, color = 'rgba(180, 62, 62, 0.75)') {
     this.shockwaves.push({ x, y, r: 16, maxR, color, life: 0.55, maxLife: 0.55 });
+  }
+
+  addArc(fx, fy, tx, ty) {
+    this.arcs.push({ fx, fy, tx, ty, life: 0.25, maxLife: 0.25 });
   }
 
   resize() {
@@ -99,7 +147,6 @@ export class GameRenderer {
     const vw = this.canvas.clientWidth;
     const vh = this.canvas.clientHeight;
 
-    // Update transient effects
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i];
       f.life -= dt;
@@ -112,8 +159,11 @@ export class GameRenderer {
       sw.r = sw.maxR * (1 - sw.life / sw.maxLife);
       if (sw.life <= 0) this.shockwaves.splice(i, 1);
     }
+    for (let i = this.arcs.length - 1; i >= 0; i--) {
+      this.arcs[i].life -= dt;
+      if (this.arcs[i].life <= 0) this.arcs.splice(i, 1);
+    }
 
-    // Smooth camera follow when locked
     if (this.cam.lockedToPlayer && state) {
       let target = null;
       if (myRole === 'hunter') target = state.hunter;
@@ -124,7 +174,6 @@ export class GameRenderer {
       }
     }
 
-    // Clamp camera
     this.cam.x = Math.max(0, Math.min(WORLD_W, this.cam.x));
     this.cam.y = Math.max(0, Math.min(WORLD_H, this.cam.y));
 
@@ -142,7 +191,6 @@ export class GameRenderer {
     if (this.patterns.floor_hall) {
       ctx.fillStyle = this.patterns.floor_hall;
       ctx.fillRect(TILE_SIZE, TILE_SIZE, WORLD_W - TILE_SIZE * 2, WORLD_H - TILE_SIZE * 2);
-      // Darken hallway slightly for mood
       ctx.fillStyle = 'rgba(10, 13, 18, 0.42)';
       ctx.fillRect(TILE_SIZE, TILE_SIZE, WORLD_W - TILE_SIZE * 2, WORLD_H - TILE_SIZE * 2);
     } else {
@@ -193,7 +241,6 @@ export class GameRenderer {
       const rh = def.h * TILE_SIZE;
       const isMine = mySleeper && mySleeper.roomId === rState.id;
 
-      // Room floor
       if (this.patterns.floor_room) {
         ctx.fillStyle = this.patterns.floor_room;
         ctx.fillRect(rx, ry, rw, rh);
@@ -202,7 +249,6 @@ export class GameRenderer {
         ctx.fillRect(rx, ry, rw, rh);
       }
 
-      // Warm tungsten tint if occupied, cold dark shadow if empty
       if (rState.ownerId) {
         ctx.fillStyle = isMine ? 'rgba(218, 178, 102, 0.14)' : 'rgba(195, 165, 110, 0.08)';
         ctx.fillRect(rx, ry, rw, rh);
@@ -211,7 +257,6 @@ export class GameRenderer {
         ctx.fillRect(rx, ry, rw, rh);
       }
 
-      // Subtle buildable grid inside own room
       if (isMine && mySleeper.state === 'sleeping') {
         ctx.strokeStyle = 'rgba(200, 162, 88, 0.24)';
         ctx.lineWidth = 1;
@@ -229,7 +274,6 @@ export class GameRenderer {
         }
       }
 
-      // Highlight selected tile
       if (this.selectedTile && isMine) {
         const stx = this.selectedTile.tx;
         const sty = this.selectedTile.ty;
@@ -239,10 +283,26 @@ export class GameRenderer {
           ctx.strokeStyle = '#d4af64';
           ctx.lineWidth = 2;
           ctx.strokeRect(stx * TILE_SIZE + 1, sty * TILE_SIZE + 1, TILE_SIZE - 2, TILE_SIZE - 2);
+
+          // Draw turret range circle if selected tile has a turret
+          const selBld = rState.buildings.find(b => b.tx === stx && b.ty === sty);
+          if (selBld && selBld.type === 'turret') {
+            const hasWatchtower = rState.buildings.some(b => b.type === 'watchtower');
+            const rangePx = TURRET_LEVELS[selBld.lv].range * (hasWatchtower ? 1.25 : 1.0) * TILE_SIZE;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(212, 175, 100, 0.48)';
+            ctx.fillStyle = 'rgba(212, 175, 100, 0.06)';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([6, 4]);
+            ctx.beginPath();
+            ctx.arc((stx + 0.5) * TILE_SIZE, (sty + 0.5) * TILE_SIZE, rangePx, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
         }
       }
 
-      // Room label
       const owner = rState.ownerId ? state.sleepers.find(s => s.id === rState.ownerId) : null;
       ctx.fillStyle = isMine ? '#e8cfa0' : 'rgba(220, 215, 205, 0.65)';
       ctx.font = '600 11px "Noto Sans TC", sans-serif';
@@ -261,7 +321,6 @@ export class GameRenderer {
           const px = x * TILE_SIZE;
           const py = y * TILE_SIZE;
           ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-          // Subtle top bevel for architectural wall depth
           ctx.fillStyle = '#313842';
           ctx.fillRect(px + 2, py + 2, TILE_SIZE - 4, 6);
           ctx.fillStyle = '#252a31';
@@ -270,7 +329,12 @@ export class GameRenderer {
       }
     }
 
-    // 6. Doors, Beds & Buildings
+    // 6. Hallway Hunter Equipment Drops
+    if (state.drops && state.drops.length > 0) {
+      this.drawDrops(ctx, state.drops, state.elapsed);
+    }
+
+    // 7. Doors, Beds & Buildings (each with independent upgrade sprites!)
     for (const rState of state.rooms) {
       const def = ROOM_DEFS[rState.id];
       this.drawDoor(ctx, def, rState);
@@ -281,13 +345,13 @@ export class GameRenderer {
       }
     }
 
-    // 7. Walking Sleepers
+    // 8. Walking Sleepers
     for (const s of state.sleepers) {
       if (!s.alive || s.state !== 'walking') continue;
       this.drawSleeperWalking(ctx, s, s.id === myPlayerId);
     }
 
-    // 8. Projectiles
+    // 9. Projectiles & Electromagnetic Coil Arcs
     for (const p of state.projectiles) {
       ctx.save();
       const radius = Math.min(7, 3.2 + p.lv * 0.35);
@@ -301,12 +365,27 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 9. Dream Hunter
+    for (const arc of this.arcs) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, arc.life / arc.maxLife);
+      ctx.strokeStyle = '#d4a957';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(arc.fx, arc.fy);
+      const midX = (arc.fx + arc.tx) / 2 + (Math.random() - 0.5) * 18;
+      const midY = (arc.fy + arc.ty) / 2 + (Math.random() - 0.5) * 18;
+      ctx.lineTo(midX, midY);
+      ctx.lineTo(arc.tx, arc.ty);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 10. Dream Hunter (with level-based evolved models!)
     if (state.hunter.alive) {
       this.drawHunter(ctx, state.hunter, state.prepTimer);
     }
 
-    // 10. Shockwaves & Floating Combat Text
+    // 11. Shockwaves & Floating Combat Text
     for (const sw of this.shockwaves) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife);
@@ -332,71 +411,96 @@ export class GameRenderer {
 
     ctx.restore();
 
-    // 11. Subtle Vignette for Dormitory Horror Atmosphere (NOT neon)
+    // 12. Subtle Vignette
     const vig = ctx.createRadialGradient(vw / 2, vh / 2, Math.min(vw, vh) * 0.32, vw / 2, vh / 2, Math.max(vw, vh) * 0.72);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
     vig.addColorStop(1, 'rgba(6,8,10,0.52)');
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, vw, vh);
 
-    // 12. Top-Right Minimap
+    // 13. Top-Right Minimap
     this.drawMinimap(ctx, vw, state, myPlayerId);
+  }
+
+  drawDrops(ctx, drops, elapsed) {
+    const pulse = 0.65 + 0.35 * Math.sin(elapsed * 4.0);
+    for (const dr of drops) {
+      const def = HUNTER_DROP_DEFS[dr.type];
+      const img = def ? this.images[def.sprite] : null;
+      ctx.save();
+      ctx.translate(dr.x, dr.y);
+
+      ctx.strokeStyle = `rgba(184, 76, 68, ${0.45 + 0.35 * pulse})`;
+      ctx.fillStyle = 'rgba(140, 42, 42, 0.16)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (img) {
+        ctx.drawImage(img, -19, -19, 38, 38);
+      }
+
+      ctx.font = '600 10px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#0a0c0e';
+      ctx.fillText(def ? def.name : '裝備', 1, 31);
+      ctx.fillStyle = '#e8c488';
+      ctx.fillText(def ? def.name : '裝備', 0, 30);
+      ctx.restore();
+    }
   }
 
   drawDoor(ctx, def, rState) {
     const [dx, dy] = def.door;
     const px = dx * TILE_SIZE;
     const py = dy * TILE_SIZE;
+    const cx = px + TILE_SIZE / 2;
+    const cy = py + TILE_SIZE / 2;
     const horiz = (def.facing === 'N' || def.facing === 'S');
 
     if (rState.doorBroken) {
-      // Splintered doorframe debris
       ctx.fillStyle = 'rgba(72, 46, 32, 0.45)';
       ctx.fillRect(px + 6, py + 6, TILE_SIZE - 12, TILE_SIZE - 12);
       return;
     }
 
     if (!rState.doorClosed) {
-      // Open doorway threshold
       ctx.fillStyle = 'rgba(130, 108, 78, 0.25)';
       ctx.fillRect(px + 4, py + 4, TILE_SIZE - 8, TILE_SIZE - 8);
       return;
     }
 
-    // Color by door tier (Wood -> Iron -> Steel -> Vibranium)
-    let fill = '#6e4e34';
-    let border = '#3b2818';
-    if (rState.doorLv >= 2 && rState.doorLv <= 5) { fill = '#5f6870'; border = '#2f353b'; }
-    else if (rState.doorLv >= 6 && rState.doorLv <= 9) { fill = '#45505c'; border = '#8e9ba8'; }
-    else if (rState.doorLv >= 10) { fill = '#5d4a2e'; border = '#d2ad63'; }
+    const spriteKey = getDoorSpriteKey(rState.doorLv);
+    const img = this.images[spriteKey];
 
     ctx.save();
-    if (horiz) {
-      ctx.fillStyle = fill;
-      ctx.fillRect(px + 2, py + 16, TILE_SIZE - 4, 24);
-      ctx.strokeStyle = border;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(px + 2, py + 16, TILE_SIZE - 4, 24);
+    if (img) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (!horiz) ctx.rotate(Math.PI / 2);
+      ctx.drawImage(img, -TILE_SIZE * 0.52, -TILE_SIZE * 0.52, TILE_SIZE * 1.04, TILE_SIZE * 1.04);
+      ctx.restore();
     } else {
-      ctx.fillStyle = fill;
-      ctx.fillRect(px + 16, py + 2, 24, TILE_SIZE - 4);
-      ctx.strokeStyle = border;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(px + 16, py + 2, 24, TILE_SIZE - 4);
+      ctx.fillStyle = '#5f6870';
+      if (horiz) ctx.fillRect(px + 2, py + 16, TILE_SIZE - 4, 24);
+      else ctx.fillRect(px + 16, py + 2, 24, TILE_SIZE - 4);
     }
 
-    // Energy shield active aura
     if (rState.shieldTimer > 0) {
       ctx.strokeStyle = '#d4af64';
       ctx.lineWidth = 3;
       ctx.strokeRect(px + 1, py + 1, TILE_SIZE - 2, TILE_SIZE - 2);
     }
 
-    // Door LV tag
+    // Compact LV pill
+    ctx.fillStyle = 'rgba(12, 14, 18, 0.82)';
+    ctx.fillRect(cx - 14, cy - 7, 28, 13);
     ctx.fillStyle = '#f2ece0';
-    ctx.font = '700 10px sans-serif';
+    ctx.font = '700 9.5px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`門${rState.doorLv}`, px + TILE_SIZE / 2, py + TILE_SIZE / 2 + 3);
+    ctx.fillText(`門${rState.doorLv}`, cx, cy + 3);
 
     // Door HP bar
     const ratio = Math.max(0, Math.min(1, rState.doorHp / rState.doorMaxHp));
@@ -416,7 +520,8 @@ export class GameRenderer {
     const [bx, by] = def.bed;
     const px = bx * TILE_SIZE;
     const py = by * TILE_SIZE;
-    const img = this.images.bed;
+    const spriteKey = getBedSpriteKey(rState.bedLv);
+    const img = this.images[spriteKey] || this.images.bed;
 
     ctx.save();
     if (img) {
@@ -426,21 +531,18 @@ export class GameRenderer {
       ctx.fillRect(px + 6, py + 4, TILE_SIZE - 12, TILE_SIZE - 8);
     }
 
-    // If occupied and alive, draw subtle head/blanket presence + bed level
     const owner = rState.ownerId ? state.sleepers.find(s => s.id === rState.ownerId) : null;
     if (owner && owner.alive && owner.state === 'sleeping') {
-      // Draw sleeper portrait head near pillow
       ctx.fillStyle = '#38302a';
       ctx.beginPath();
-      ctx.arc(px + TILE_SIZE / 2, py + 17, 9, 0, Math.PI * 2);
+      ctx.arc(px + TILE_SIZE / 2, py + 17, 8.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#c8a258';
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // Level pill
-      ctx.fillStyle = 'rgba(15, 18, 22, 0.85)';
-      ctx.fillRect(px + 8, py + TILE_SIZE - 15, TILE_SIZE - 16, 13);
+      ctx.fillStyle = 'rgba(15, 18, 22, 0.86)';
+      ctx.fillRect(px + 7, py + TILE_SIZE - 15, TILE_SIZE - 14, 13);
       ctx.fillStyle = '#e4c47a';
       ctx.font = '700 10px sans-serif';
       ctx.textAlign = 'center';
@@ -454,23 +556,24 @@ export class GameRenderer {
     const py = b.ty * TILE_SIZE;
     const cx = px + TILE_SIZE / 2;
     const cy = py + TILE_SIZE / 2;
-    const img = this.images[b.type];
+    const spriteKey = getBuildingSpriteKey(b.type, b.lv);
+    const img = this.images[spriteKey] || this.images[b.type];
 
     ctx.save();
     ctx.translate(cx, cy);
     if (b.type === 'turret') {
-      // Turret sprite barrels point UP (-PI/2), rotate to face target angle
-      ctx.rotate(b.angle + Math.PI / 2);
+      // Base turret.png points UP (-PI/2); upgraded turret_2..5 point RIGHT (0 rad)
+      const angleOffset = spriteKey === 'turret' ? Math.PI / 2 : 0;
+      ctx.rotate(b.angle + angleOffset);
     }
     if (img) {
-      ctx.drawImage(img, -TILE_SIZE * 0.46, -TILE_SIZE * 0.46, TILE_SIZE * 0.92, TILE_SIZE * 0.92);
+      ctx.drawImage(img, -TILE_SIZE * 0.47, -TILE_SIZE * 0.47, TILE_SIZE * 0.94, TILE_SIZE * 0.94);
     } else {
       ctx.fillStyle = '#5a636e';
       ctx.fillRect(-18, -18, 36, 36);
     }
     ctx.restore();
 
-    // Stunned indicator on turret
     if (b.stunTimer > 0) {
       ctx.save();
       ctx.fillStyle = 'rgba(158, 48, 48, 0.55)';
@@ -482,9 +585,8 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Level badge for upgradeable buildings
     if (['turret', 'console', 'mine', 'repair'].includes(b.type)) {
-      ctx.fillStyle = 'rgba(14, 16, 20, 0.84)';
+      ctx.fillStyle = 'rgba(14, 16, 20, 0.86)';
       ctx.fillRect(px + TILE_SIZE - 22, py + TILE_SIZE - 14, 20, 12);
       ctx.fillStyle = '#dfc180';
       ctx.font = '700 9.5px sans-serif';
@@ -518,7 +620,6 @@ export class GameRenderer {
     }
     ctx.restore();
 
-    // Nameplate
     ctx.font = '600 11px "Noto Sans TC", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#0a0c0e';
@@ -532,7 +633,6 @@ export class GameRenderer {
     ctx.save();
     ctx.translate(h.x, h.y);
 
-    // 30s seal boundary ring while locked
     if (h.locked) {
       ctx.strokeStyle = 'rgba(176, 58, 58, 0.85)';
       ctx.lineWidth = 2.5;
@@ -543,7 +643,6 @@ export class GameRenderer {
       ctx.setLineDash([]);
     }
 
-    // Frenzy crimson ring
     if (h.frenzyTimer > 0) {
       ctx.strokeStyle = 'rgba(205, 68, 52, 0.85)';
       ctx.lineWidth = 3;
@@ -552,19 +651,20 @@ export class GameRenderer {
       ctx.stroke();
     }
 
-    // Rooted iron net ring
     if (h.rootTimer > 0) {
       ctx.strokeStyle = '#c8a258';
       ctx.lineWidth = 2.5;
       ctx.strokeRect(-26, -26, 52, 52);
     }
 
-    // Draw Hunter sprite rotated toward facing
+    const spriteKey = getHunterSpriteKey(h.lv);
+    const img = this.images[spriteKey] || this.images.hunter;
+    const angleOffset = spriteKey === 'hunter_3' ? -Math.PI / 2 : Math.PI / 2;
+
     ctx.save();
-    ctx.rotate(h.facing + Math.PI / 2);
-    const img = this.images.hunter;
-    const scale = 1 + (h.lv - 1) * 0.035;
-    const size = Math.min(76, 56 * scale);
+    ctx.rotate(h.facing + angleOffset);
+    const scale = 1 + (h.lv - 1) * 0.032;
+    const size = Math.min(78, 56 * scale);
     if (img) {
       ctx.drawImage(img, -size / 2, -size / 2, size, size);
     } else {
@@ -575,20 +675,18 @@ export class GameRenderer {
     }
     ctx.restore();
 
-    // Name + LV
     ctx.font = '700 12px "Noto Sans TC", sans-serif';
     ctx.textAlign = 'center';
     const statusTag = h.locked
       ? `禁錮 ${Math.ceil(prepTimer)}s`
       : (h.stunTimer > 0 ? '定身中' : (h.rootTimer > 0 ? '受困中' : (h.healing ? '回血中' : '')));
-    const title = `${h.name} Lv.${h.lv}${statusTag ? ' · ' + statusTag : ''}`;
+    const title = `${h.name} · ${getHunterTitle(h.lv)} Lv.${h.lv}${statusTag ? ' · ' + statusTag : ''}`;
     ctx.fillStyle = '#08090c';
     ctx.fillText(title, 1, -43);
     ctx.fillStyle = '#e69595';
     ctx.fillText(title, 0, -44);
 
-    // HP Bar
-    const bw = 64;
+    const bw = 66;
     const ratio = Math.max(0, Math.min(1, h.hp / h.maxHp));
     ctx.fillStyle = 'rgba(10, 12, 16, 0.88)';
     ctx.fillRect(-bw / 2, -38, bw, 7);
@@ -614,7 +712,6 @@ export class GameRenderer {
     const sx = mw / WORLD_W;
     const sy = mh / WORLD_H;
 
-    // Rooms on minimap
     for (const rState of state.rooms) {
       const def = ROOM_DEFS[rState.id];
       const rx = mx + def.x * TILE_SIZE * sx;
@@ -632,7 +729,14 @@ export class GameRenderer {
       ctx.fillRect(rx, ry, rw, rh);
     }
 
-    // Sleepers
+    // Hallway drops on minimap
+    if (state.drops) {
+      for (const dr of state.drops) {
+        ctx.fillStyle = '#d4af64';
+        ctx.fillRect(mx + dr.x * sx - 2, my + dr.y * sy - 2, 4, 4);
+      }
+    }
+
     for (const s of state.sleepers) {
       if (!s.alive) continue;
       ctx.fillStyle = s.id === myPlayerId ? '#ebd299' : '#7cb08d';
@@ -641,7 +745,6 @@ export class GameRenderer {
       ctx.fill();
     }
 
-    // Hunter
     if (state.hunter.alive) {
       ctx.fillStyle = '#d44c4c';
       ctx.beginPath();

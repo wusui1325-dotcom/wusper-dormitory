@@ -1,4 +1,4 @@
-// Shared constants, map definition, building tables, and hunter progression
+// Shared constants, map definition, building tables, sprite tier resolvers, and hunter progression
 // Zero external dependencies; runs identically in Browser and Cloudflare Durable Objects.
 
 export const TILE_SIZE = 56;
@@ -20,8 +20,6 @@ export const T_BED = 5;
 export const T_HEAL = 6; // Hunter edge spawn & healing gate
 
 // 10 dorm rooms arranged around a central corridor courtyard
-// Each room: { id, name, x, y, w, h, door: [dx, dy], bed: [bx, by], facing }
-// Coordinates are interior floor bounds; walls surround [x-1..x+w, y-1..y+h]
 export const ROOM_DEFS = [
   // Top row (4 rooms)
   { id: 0, name: '101 宿舍', x: 3,  y: 3,  w: 5, h: 4, door: [5, 7],  bed: [4, 3],  facing: 'S' },
@@ -56,88 +54,98 @@ export const SLEEPER_SPAWNS = [
   { tx: 20, ty: 14 },
 ];
 
+// Hallway drop spawn candidates for Hunter equipment
+export const DROP_SPAWN_TILES = [
+  { tx: 9,  ty: 9 },  { tx: 17, ty: 9 },  { tx: 26, ty: 9 },
+  { tx: 11, ty: 13 }, { tx: 24, ty: 13 },
+  { tx: 9,  ty: 16 }, { tx: 17, ty: 16 }, { tx: 26, ty: 16 },
+  { tx: 17, ty: 5 },  { tx: 17, ty: 21 },
+];
+
 export const AI_NAMES = [
   '陳志明', '林雅婷', '張家豪', '吳佩珊', '黃俊傑', '周子涵',
   '李承翰', '王思穎', '劉宇軒', '鄭怡君'
 ];
 
-// Bed upgrade levels (1-indexed: level 1..11)
+// Bed upgrade levels (1-indexed: level 1..11) — 6 distinct visual models
 export const BED_LEVELS = [
   null,
-  { lv: 1,  name: '破舊鐵床',   gps: 1,    costGold: 0,     costPower: 0,   reqDoor: 1 },
-  { lv: 2,  name: '木板床',     gps: 2,    costGold: 25,    costPower: 0,   reqDoor: 1 },
-  { lv: 3,  name: '單人鐵架床', gps: 4,    costGold: 50,    costPower: 0,   reqDoor: 2 },
-  { lv: 4,  name: '雙層宿舍床', gps: 8,    costGold: 100,   costPower: 0,   reqDoor: 3 },
-  { lv: 5,  name: '加厚彈簧床', gps: 16,   costGold: 200,   costPower: 0,   reqDoor: 4 },
-  { lv: 6,  name: '胡桃木床',   gps: 32,   costGold: 400,   costPower: 0,   reqDoor: 5 },
-  { lv: 7,  name: '記憶棉軟床', gps: 64,   costGold: 800,   costPower: 16,  reqDoor: 6 },
-  { lv: 8,  name: '紅木雕花床', gps: 128,  costGold: 1600,  costPower: 32,  reqDoor: 7 },
-  { lv: 9,  name: '黃銅帷帳床', gps: 256,  costGold: 3200,  costPower: 64,  reqDoor: 8 },
-  { lv: 10, name: '黑曜石安眠床', gps: 512, costGold: 6400,  costPower: 128, reqDoor: 9 },
-  { lv: 11, name: '秘銀聖眠床', gps: 1024, costGold: 12800, costPower: 256, reqDoor: 10 },
+  { lv: 1,  name: '破舊鐵床',     gps: 1,    costGold: 0,     costPower: 0,   reqDoor: 1,  sprite: 'bed' },
+  { lv: 2,  name: '木板床',       gps: 2,    costGold: 25,    costPower: 0,   reqDoor: 1,  sprite: 'bed' },
+  { lv: 3,  name: '單人鐵架床',   gps: 4,    costGold: 50,    costPower: 0,   reqDoor: 2,  sprite: 'bed_2' },
+  { lv: 4,  name: '雙層宿舍床',   gps: 8,    costGold: 100,   costPower: 0,   reqDoor: 3,  sprite: 'bed_2' },
+  { lv: 5,  name: '加厚彈簧床',   gps: 16,   costGold: 200,   costPower: 0,   reqDoor: 4,  sprite: 'bed_3' },
+  { lv: 6,  name: '胡桃木床',     gps: 32,   costGold: 400,   costPower: 0,   reqDoor: 5,  sprite: 'bed_3' },
+  { lv: 7,  name: '記憶棉軟床',   gps: 64,   costGold: 800,   costPower: 16,  reqDoor: 6,  sprite: 'bed_4' },
+  { lv: 8,  name: '紅木雕花床',   gps: 128,  costGold: 1600,  costPower: 32,  reqDoor: 7,  sprite: 'bed_4' },
+  { lv: 9,  name: '黃銅帷帳床',   gps: 256,  costGold: 3200,  costPower: 64,  reqDoor: 8,  sprite: 'bed_5' },
+  { lv: 10, name: '黑曜石安眠床', gps: 512,  costGold: 6400,  costPower: 128, reqDoor: 9,  sprite: 'bed_5' },
+  { lv: 11, name: '秘銀聖眠床',   gps: 1024, costGold: 12800, costPower: 256, reqDoor: 10, sprite: 'bed_6' },
 ];
 
-// Door upgrade levels (1-indexed: level 1..11)
+// Door upgrade levels (1-indexed: level 1..11) — 5 distinct visual models
 export const DOOR_LEVELS = [
   null,
-  { lv: 1,  name: '老舊木門',   hp: 180,    costGold: 0,    costPower: 0 },
-  { lv: 2,  name: '鐵皮門 I',   hp: 380,    costGold: 16,   costPower: 0 },
-  { lv: 3,  name: '鐵皮門 II',  hp: 760,    costGold: 32,   costPower: 0 },
-  { lv: 4,  name: '鐵門 III',   hp: 1500,   costGold: 64,   costPower: 0 },
-  { lv: 5,  name: '加固鐵門',   hp: 3000,   costGold: 128,  costPower: 0 },
-  { lv: 6,  name: '鋼門 I',     hp: 4200,   costGold: 256,  costPower: 8 },
-  { lv: 7,  name: '鋼門 II',    hp: 8500,   costGold: 512,  costPower: 16 },
-  { lv: 8,  name: '鋼門 III',   hp: 17000,  costGold: 1024, costPower: 32 },
-  { lv: 9,  name: '重裝鋼門',   hp: 34000,  costGold: 2048, costPower: 64 },
-  { lv: 10, name: '振金門 I',   hp: 68000,  costGold: 4096, costPower: 128 },
-  { lv: 11, name: '振金門 II',  hp: 136000, costGold: 8192, costPower: 256 },
+  { lv: 1,  name: '老舊木門',   hp: 180,    costGold: 0,    costPower: 0,   sprite: 'door_1' },
+  { lv: 2,  name: '鐵皮門 I',   hp: 380,    costGold: 16,   costPower: 0,   sprite: 'door_2' },
+  { lv: 3,  name: '鐵皮門 II',  hp: 760,    costGold: 32,   costPower: 0,   sprite: 'door_2' },
+  { lv: 4,  name: '鐵門 III',   hp: 1500,   costGold: 64,   costPower: 0,   sprite: 'door_3' },
+  { lv: 5,  name: '加固鐵門',   hp: 3000,   costGold: 128,  costPower: 0,   sprite: 'door_3' },
+  { lv: 6,  name: '鋼門 I',     hp: 4200,   costGold: 256,  costPower: 8,   sprite: 'door_4' },
+  { lv: 7,  name: '鋼門 II',    hp: 8500,   costGold: 512,  costPower: 16,  sprite: 'door_4' },
+  { lv: 8,  name: '鋼門 III',   hp: 17000,  costGold: 1024, costPower: 32,  sprite: 'door_4' },
+  { lv: 9,  name: '重裝鋼門',   hp: 34000,  costGold: 2048, costPower: 64,  sprite: 'door_4' },
+  { lv: 10, name: '振金門 I',   hp: 68000,  costGold: 4096, costPower: 128, sprite: 'door_5' },
+  { lv: 11, name: '振金門 II',  hp: 136000, costGold: 8192, costPower: 256, sprite: 'door_5' },
 ];
 
-// Turret upgrade levels (1-indexed: level 1..10)
+// Turret upgrade levels (1-indexed: level 1..10) — 5 distinct visual models
 export const TURRET_LEVELS = [
   null,
-  { lv: 1,  name: '簡易機槍台', dmg: 7,    range: 4.8, rate: 0.90, costGold: 8,    costPower: 0 },
-  { lv: 2,  name: '雙管土炮',   dmg: 14,   range: 5.1, rate: 0.88, costGold: 16,   costPower: 0 },
-  { lv: 3,  name: '鑄鐵火炮',   dmg: 28,   range: 5.4, rate: 0.85, costGold: 32,   costPower: 0 },
-  { lv: 4,  name: '重型機炮',   dmg: 56,   range: 5.7, rate: 0.82, costGold: 64,   costPower: 0 },
-  { lv: 5,  name: '黃銅連發炮', dmg: 112,  range: 6.0, rate: 0.80, costGold: 128,  costPower: 8 },
-  { lv: 6,  name: '穿甲炮台',   dmg: 224,  range: 6.3, rate: 0.78, costGold: 256,  costPower: 16 },
-  { lv: 7,  name: '高爆火砲',   dmg: 448,  range: 6.7, rate: 0.76, costGold: 512,  costPower: 32 },
-  { lv: 8,  name: '重鋼攻城炮', dmg: 896,  range: 7.1, rate: 0.74, costGold: 1024, costPower: 64 },
-  { lv: 9,  name: '烈焰雙管炮', dmg: 1792, range: 7.5, rate: 0.72, costGold: 2048, costPower: 128 },
-  { lv: 10, name: '鎮魂重砲',   dmg: 3584, range: 8.0, rate: 0.70, costGold: 4096, costPower: 256 },
+  { lv: 1,  name: '簡易機槍台', dmg: 7,    range: 4.8, rate: 0.90, costGold: 8,    costPower: 0,   sprite: 'turret' },
+  { lv: 2,  name: '雙管土炮',   dmg: 14,   range: 5.1, rate: 0.88, costGold: 16,   costPower: 0,   sprite: 'turret' },
+  { lv: 3,  name: '鑄鐵火炮',   dmg: 28,   range: 5.4, rate: 0.85, costGold: 32,   costPower: 0,   sprite: 'turret_2' },
+  { lv: 4,  name: '重型機炮',   dmg: 56,   range: 5.7, rate: 0.82, costGold: 64,   costPower: 0,   sprite: 'turret_2' },
+  { lv: 5,  name: '黃銅連發炮', dmg: 112,  range: 6.0, rate: 0.80, costGold: 128,  costPower: 8,   sprite: 'turret_3' },
+  { lv: 6,  name: '穿甲炮台',   dmg: 224,  range: 6.3, rate: 0.78, costGold: 256,  costPower: 16,  sprite: 'turret_3' },
+  { lv: 7,  name: '高爆火砲',   dmg: 448,  range: 6.7, rate: 0.76, costGold: 512,  costPower: 32,  sprite: 'turret_4' },
+  { lv: 8,  name: '重鋼攻城炮', dmg: 896,  range: 7.1, rate: 0.74, costGold: 1024, costPower: 64,  sprite: 'turret_4' },
+  { lv: 9,  name: '烈焰雙管炮', dmg: 1792, range: 7.5, rate: 0.72, costGold: 2048, costPower: 128, sprite: 'turret_5' },
+  { lv: 10, name: '鎮魂重砲',   dmg: 3584, range: 8.0, rate: 0.70, costGold: 4096, costPower: 256, sprite: 'turret_5' },
 ];
 
-// Game Console (Power generator) levels
+// Game Console (Power generator) levels — every level has its own unique model!
 export const CONSOLE_LEVELS = [
   null,
-  { lv: 1, name: '舊型電腦',   pps: 0.5, costGold: 200,  costPower: 0, reqBed: 4 },
-  { lv: 2, name: 'CRT 遊戲機', pps: 2,   costGold: 400,  costPower: 0, reqBed: 5 },
-  { lv: 3, name: '超頻主機',   pps: 4,   costGold: 800,  costPower: 0, reqBed: 6 },
-  { lv: 4, name: '工業工作站', pps: 8,   costGold: 1600, costPower: 0, reqBed: 7 },
-  { lv: 5, name: '高壓發電台', pps: 16,  costGold: 3200, costPower: 0, reqBed: 8 },
+  { lv: 1, name: '舊型電腦',   pps: 0.5, costGold: 200,  costPower: 0, reqBed: 4, sprite: 'console' },
+  { lv: 2, name: 'CRT 遊戲機', pps: 2,   costGold: 400,  costPower: 0, reqBed: 5, sprite: 'console_2' },
+  { lv: 3, name: '超頻主機',   pps: 4,   costGold: 800,  costPower: 0, reqBed: 6, sprite: 'console_3' },
+  { lv: 4, name: '工業工作站', pps: 8,   costGold: 1600, costPower: 0, reqBed: 7, sprite: 'console_4' },
+  { lv: 5, name: '高壓發電台', pps: 16,  costGold: 3200, costPower: 0, reqBed: 8, sprite: 'console_5' },
 ];
 
-// Ore Mine levels
+// Ore Mine levels — every level (Copper/Silver/Gold/Diamond) has its own unique model!
 export const MINE_LEVELS = [
   null,
-  { lv: 1, name: '銅礦機',   gps: 8,   costGold: 0, costPower: 128 },
-  { lv: 2, name: '銀礦機',   gps: 32,  costGold: 0, costPower: 512 },
-  { lv: 3, name: '金礦機',   gps: 128, costGold: 0, costPower: 2048 },
-  { lv: 4, name: '鑽石礦機', gps: 512, costGold: 0, costPower: 4096 },
+  { lv: 1, name: '銅礦機',   gps: 8,   costGold: 0, costPower: 128,  sprite: 'mine' },
+  { lv: 2, name: '銀礦機',   gps: 32,  costGold: 0, costPower: 512,  sprite: 'mine_2' },
+  { lv: 3, name: '金礦機',   gps: 128, costGold: 0, costPower: 2048, sprite: 'mine_3' },
+  { lv: 4, name: '鑽石礦機', gps: 512, costGold: 0, costPower: 4096, sprite: 'mine_4' },
 ];
 
-// Repair Bench levels
+// Repair Bench levels — every level has its own unique model!
 export const REPAIR_LEVELS = [
   null,
-  { lv: 1, name: '維修台 I',  healPct: 0.02,  costGold: 0, costPower: 64 },
-  { lv: 2, name: '維修台 II', healPct: 0.035, costGold: 0, costPower: 256 },
+  { lv: 1, name: '維修台 I',  healPct: 0.02,  costGold: 0, costPower: 64,  sprite: 'repair' },
+  { lv: 2, name: '維修台 II', healPct: 0.035, costGold: 0, costPower: 256, sprite: 'repair_2' },
 ];
 
-// Special single-instance gadgets per room
+// Special single-instance gadgets per room (High-Tech, Black-Tech, Honey Badger Workshop)
 export const GADGET_DEFS = {
+  // 高科技
   fridge: {
     id: 'fridge',
+    category: 'hightech',
     name: '老舊冰箱',
     desc: '降低攻擊房門的獵夢者 20% 攻速',
     costGold: 0,
@@ -147,6 +155,7 @@ export const GADGET_DEFS = {
   },
   atm: {
     id: 'atm',
+    category: 'hightech',
     name: '鐵製取款機',
     desc: '炮台每次攻擊額外竊取金幣',
     costGold: 0,
@@ -156,6 +165,7 @@ export const GADGET_DEFS = {
   },
   talisman: {
     id: 'talisman',
+    category: 'hightech',
     name: '符咒彈射器',
     desc: '獵夢者施放技能時有 30% 機率將其定身 3 秒',
     costGold: 0,
@@ -165,6 +175,7 @@ export const GADGET_DEFS = {
   },
   shield: {
     id: 'shield',
+    category: 'hightech',
     name: '黃銅能量罩',
     desc: '房門血量低於 30% 時自動觸發 3 秒無敵（冷卻 25 秒）',
     costGold: 0,
@@ -172,14 +183,95 @@ export const GADGET_DEFS = {
     maxPerRoom: 1,
     sprite: 'shield',
   },
+  // 黑科技
+  spikes: {
+    id: 'spikes',
+    category: 'blacktech',
+    name: '門前倒刺',
+    desc: '獵夢者攻擊房門時，每次反傷其 1% 最大生命值',
+    costGold: 0,
+    costPower: 128,
+    maxPerRoom: 1,
+    sprite: 'spikes',
+  },
   trap: {
     id: 'trap',
+    category: 'blacktech',
     name: '鐵網誘捕裝置',
     desc: '獵夢者血量低於 35% 時發射鐵網束縛 3.5 秒（冷卻 20 秒）',
     costGold: 0,
-    costPower: 1024,
+    costPower: 512,
     maxPerRoom: 1,
     sprite: 'trap',
+  },
+  guillotine: {
+    id: 'guillotine',
+    category: 'blacktech',
+    name: '處決斷頭台',
+    desc: '獵夢者血量低於 20% 靠近時斬殺 10% 最大生命值（冷卻 18 秒）',
+    costGold: 0,
+    costPower: 512,
+    maxPerRoom: 1,
+    sprite: 'guillotine',
+  },
+  // 蜜獾工坊
+  watchtower: {
+    id: 'watchtower',
+    category: 'workshop',
+    name: '瞭望台',
+    desc: '提升房內所有炮台 +25% 攻擊射程，強化跨房協防',
+    costGold: 0,
+    costPower: 256,
+    maxPerRoom: 1,
+    sprite: 'watchtower',
+  },
+  accelerator: {
+    id: 'accelerator',
+    category: 'workshop',
+    name: '機械加速器',
+    desc: '提升房內所有炮台 +25% 射擊速度',
+    costGold: 0,
+    costPower: 384,
+    maxPerRoom: 1,
+    sprite: 'accelerator',
+  },
+  coil: {
+    id: 'coil',
+    category: 'workshop',
+    name: '電磁線圈',
+    desc: '獵夢者靠近房門 4.5 格內每秒脈衝電擊，距離越近傷害越高',
+    costGold: 0,
+    costPower: 512,
+    maxPerRoom: 1,
+    sprite: 'coil',
+  },
+};
+
+// Hunter random hallway equipment drops (original Hunter mode mechanic)
+export const HUNTER_DROP_DEFS = {
+  axe: {
+    id: 'axe',
+    name: '破門戰斧',
+    desc: '攻擊力 +12%',
+    sprite: 'drop_axe',
+  },
+  amulet: {
+    id: 'amulet',
+    name: '嗜血吊墜',
+    desc: '攻速 +10%',
+    sprite: 'drop_amulet',
+  },
+  armor: {
+    id: 'armor',
+    name: '鑄鐵護甲',
+    desc: '最大生命 +15% 並回血',
+    sprite: 'drop_armor',
+  },
+  hourglass: {
+    id: 'hourglass',
+    name: '噬魂沙漏',
+    desc: '經驗獲取 +20%',
+    sprite: 'drop_hourglass',
   },
 };
 
@@ -203,6 +295,9 @@ export const HUNTER_LEVELS = [
 
 export const HUNTER_XP_DOOR_HIT = 12;
 export const HUNTER_XP_KILL = 150;
+export const HUNTER_XP_BUILDING_DESTROY = 18;
+export const HUNTER_DROP_INTERVAL = 26;
+export const HUNTER_DROP_MAX = 4;
 
 export const SKILL_REPAIR_CD = 30;
 export const SKILL_FRENZY_CD = 18;
@@ -210,11 +305,40 @@ export const SKILL_FRENZY_DUR = 4;
 export const SKILL_SHOCK_CD = 22;
 export const SKILL_SHOCK_DUR = 3;
 
+// ---- Sprite key resolvers (every building & upgrade tier has its own independent model) ----
+export function getBedSpriteKey(lv) {
+  return (BED_LEVELS[lv] && BED_LEVELS[lv].sprite) || 'bed';
+}
+
+export function getDoorSpriteKey(lv) {
+  return (DOOR_LEVELS[lv] && DOOR_LEVELS[lv].sprite) || 'door_1';
+}
+
+export function getBuildingSpriteKey(type, lv = 1) {
+  if (type === 'turret') return (TURRET_LEVELS[lv] && TURRET_LEVELS[lv].sprite) || 'turret';
+  if (type === 'console') return (CONSOLE_LEVELS[lv] && CONSOLE_LEVELS[lv].sprite) || 'console';
+  if (type === 'mine') return (MINE_LEVELS[lv] && MINE_LEVELS[lv].sprite) || 'mine';
+  if (type === 'repair') return (REPAIR_LEVELS[lv] && REPAIR_LEVELS[lv].sprite) || 'repair';
+  if (GADGET_DEFS[type]) return GADGET_DEFS[type].sprite;
+  return type;
+}
+
+export function getHunterSpriteKey(lv) {
+  if (lv >= 9) return 'hunter_3';
+  if (lv >= 5) return 'hunter_2';
+  return 'hunter';
+}
+
+export function getHunterTitle(lv) {
+  if (lv >= 9) return '夢魘領主';
+  if (lv >= 5) return '宿舍厲鬼';
+  return '陰影行者';
+}
+
 // Build static tile grid once
 export function createMapGrid() {
   const grid = Array.from({ length: MAP_ROWS }, () => new Uint8Array(MAP_COLS));
 
-  // Outer perimeter wall
   for (let y = 0; y < MAP_ROWS; y++) {
     for (let x = 0; x < MAP_COLS; x++) {
       if (y === 0 || y === MAP_ROWS - 1 || x === 0 || x === MAP_COLS - 1) {
@@ -225,7 +349,6 @@ export function createMapGrid() {
     }
   }
 
-  // Carve rooms + surrounding walls + door + bed
   for (const r of ROOM_DEFS) {
     for (let y = r.y - 1; y <= r.y + r.h; y++) {
       for (let x = r.x - 1; x <= r.x + r.w; x++) {
@@ -240,7 +363,6 @@ export function createMapGrid() {
     grid[r.bed[1]][r.bed[0]] = T_BED;
   }
 
-  // Mark 4 edge hunter spawn/healing zones (2x2 or 1x2 area)
   for (const s of HUNTER_SPAWNS) {
     grid[s.ty][s.tx] = T_HEAL;
     if (s.tx + 1 < MAP_COLS - 1 && grid[s.ty][s.tx + 1] === T_HALL) {

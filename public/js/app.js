@@ -1,7 +1,8 @@
 import {
   TILE_SIZE, ROOM_DEFS,
   BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
-  GADGET_DEFS,
+  GADGET_DEFS, HUNTER_DROP_DEFS,
+  getBuildingSpriteKey, getHunterTitle,
 } from './constants.js';
 import { GameEngine } from './engine.js';
 import { GameRenderer } from './renderer.js';
@@ -399,8 +400,9 @@ function processEvents(events) {
       pushFeed(`${ev.roomName} 房門已被摧毀！`, true);
     } else if (ev.type === 'sleeperKilled') {
       sound.playKill();
-      pushFeed(`${ev.name} 已被獵夢者淘汰！`, true);
-      renderer.addFloater(ev.x, ev.y - 16, '淘汰 +150 XP', '#d85b5b');
+      const extra = ev.destroyedCount > 0 ? `（摧毀 ${ev.destroyedCount} 設施 +${ev.xpGained} XP）` : '';
+      pushFeed(`${ev.name} 已被獵夢者淘汰！${extra}`, true);
+      renderer.addFloater(ev.x, ev.y - 16, `淘汰 +${ev.xpGained || 150} XP`, '#d85b5b');
     } else if (ev.type === 'hunterLevelUp') {
       sound.playHunterLevelUp();
       pushFeed(`獵夢者升級至 Lv.${ev.lv}！`, true);
@@ -423,6 +425,22 @@ function processEvents(events) {
       renderer.addFloater(ev.x, ev.y - 20, '鐵網束縛!', '#ebd299');
     } else if (ev.type === 'shieldTrigger') {
       pushFeed('黃銅能量罩啟動！房門無敵 3 秒');
+    } else if (ev.type === 'spikesHit') {
+      renderer.addFloater(ev.x, ev.y - 24, `倒刺 -${ev.dmg}`, '#d89b60');
+    } else if (ev.type === 'guillotineStrike') {
+      sound.playDoorBreak();
+      pushFeed(`處決斷頭台觸發！斬殺獵夢者 -${ev.dmg} HP`, true);
+      renderer.addFloater(ev.x, ev.y - 28, `斷頭台 -${ev.dmg}`, '#e05858');
+      renderer.addShockwave(ev.x, ev.y, 90, 'rgba(200, 62, 62, 0.85)');
+    } else if (ev.type === 'coilShock') {
+      renderer.addArc(ev.fx, ev.fy, ev.tx, ev.ty);
+      renderer.addFloater(ev.tx, ev.ty - 14, `電擊 -${ev.dmg}`, '#d8ba76');
+    } else if (ev.type === 'hunterDropSpawn') {
+      pushFeed(`走廊出現獵夢者裝備：${ev.name}`);
+    } else if (ev.type === 'hunterDropPickup') {
+      sound.playUpgrade();
+      pushFeed(`獵夢者拾取「${ev.name}」（${ev.desc}，${ev.stacks} 層）`, true);
+      renderer.addFloater(ev.x, ev.y - 26, `+${ev.name}`, '#e8c488');
     } else if (ev.type === 'build') {
       sound.playBuild();
     } else if (ev.type === 'upgrade') {
@@ -447,7 +465,7 @@ function updateHud(state) {
     banner.textContent = `獵夢者蘇醒倒數 ${Math.ceil(state.prepTimer)}s`;
     banner.classList.remove('danger');
   } else if (state.phase === 'hunt') {
-    banner.textContent = `獵夢者出沒中 · Lv.${state.hunter.lv}`;
+    banner.textContent = `${getHunterTitle(state.hunter.lv)}出沒中 · Lv.${state.hunter.lv}`;
     banner.classList.add('danger');
   } else {
     banner.textContent = state.winner === 'hunter' ? '獵夢者勝利' : '躺平者勝利';
@@ -587,59 +605,86 @@ function openBuildModal(tx, ty) {
 
 function renderBuildList(container, tx, ty, me, room) {
   const repairCount = room.buildings.filter(b => b.type === 'repair').length;
-  const items = [
+  const groups = [
     {
-      type: 'turret', name: '防禦炮台', img: '/assets/turret.png',
-      cost: `${TURRET_LEVELS[1].costGold} 金`,
-      desc: `自動鎖定並射擊獵夢者（傷害 ${TURRET_LEVELS[1].dmg}）`,
-      can: me.gold >= TURRET_LEVELS[1].costGold,
+      label: '基礎設施與產礦',
+      items: [
+        {
+          type: 'turret', name: '防禦炮台', img: '/assets/turret.png',
+          cost: `${TURRET_LEVELS[1].costGold} 金`,
+          desc: `自動鎖定並射擊獵夢者（傷害 ${TURRET_LEVELS[1].dmg}，升級進化模型）`,
+          can: me.gold >= TURRET_LEVELS[1].costGold,
+        },
+        {
+          type: 'console', name: '遊戲機（發電）', img: '/assets/console.png',
+          cost: `${CONSOLE_LEVELS[1].costGold} 金`,
+          desc: room.bedLv < 4 ? '需要床鋪 Lv.4 解鎖' : '持續產出電力（5 階段獨立模型）',
+          can: room.bedLv >= 4 && me.gold >= CONSOLE_LEVELS[1].costGold,
+        },
+        {
+          type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png',
+          cost: `${REPAIR_LEVELS[1].costPower} 電`,
+          desc: '每秒自動修復房門 2% 最大血量（可升級至 3.5%）',
+          can: repairCount < 4 && me.power >= REPAIR_LEVELS[1].costPower,
+        },
+        {
+          type: 'mine', name: '銅礦開採機', img: '/assets/mine.png',
+          cost: `${MINE_LEVELS[1].costPower} 電`,
+          desc: '每秒產出 +8 金幣，可升級為銀/金/鑽石礦機',
+          can: me.power >= MINE_LEVELS[1].costPower,
+        },
+      ],
     },
     {
-      type: 'console', name: '遊戲機（發電）', img: '/assets/console.png',
-      cost: `${CONSOLE_LEVELS[1].costGold} 金`,
-      desc: room.bedLv < 4 ? '需要床鋪 Lv.4 解鎖' : '持續產出電力（Lv.1 +0.5/s，升級後 +2/s）',
-      can: room.bedLv >= 4 && me.gold >= CONSOLE_LEVELS[1].costGold,
+      label: '高科技設施',
+      items: Object.values(GADGET_DEFS).filter(g => g.category === 'hightech').map(g => {
+        const built = room.buildings.some(b => b.type === g.id);
+        return {
+          type: g.id, name: g.name + (built ? '（已建）' : ''), img: `/assets/${g.sprite}.png`,
+          cost: `${g.costPower} 電`,
+          desc: g.desc,
+          can: !built && me.power >= g.costPower,
+        };
+      }),
     },
     {
-      type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png',
-      cost: `${REPAIR_LEVELS[1].costPower} 電`,
-      desc: '每秒自動修復房門 2% 最大血量',
-      can: repairCount < 4 && me.power >= REPAIR_LEVELS[1].costPower,
+      label: '黑科技與蜜獾工坊',
+      items: Object.values(GADGET_DEFS).filter(g => g.category === 'blacktech' || g.category === 'workshop').map(g => {
+        const built = room.buildings.some(b => b.type === g.id);
+        return {
+          type: g.id, name: g.name + (built ? '（已建）' : ''), img: `/assets/${g.sprite}.png`,
+          cost: `${g.costPower} 電`,
+          desc: g.desc,
+          can: !built && me.power >= g.costPower,
+        };
+      }),
     },
-    {
-      type: 'mine', name: '銅礦開採機', img: '/assets/mine.png',
-      cost: `${MINE_LEVELS[1].costPower} 電`,
-      desc: '每秒產出 +8 金幣，可升級至銀/金/鑽石礦',
-      can: me.power >= MINE_LEVELS[1].costPower,
-    },
-    ...Object.values(GADGET_DEFS).map(g => {
-      const built = room.buildings.some(b => b.type === g.id);
-      return {
-        type: g.id, name: g.name + (built ? '（已建）' : ''), img: `/assets/${g.sprite}.png`,
-        cost: `${g.costPower} 電`,
-        desc: g.desc,
-        can: !built && me.power >= g.costPower,
-      };
-    }),
   ];
 
-  for (const it of items) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'build-item';
-    btn.disabled = !it.can;
-    btn.innerHTML = `
-      <img src="${it.img}" alt="" />
-      <div class="build-info">
-        <div class="build-name"><span>${it.name}</span><span class="build-cost">${it.cost}</span></div>
-        <div class="build-desc">${it.desc}</div>
-      </div>
-    `;
-    btn.addEventListener('click', () => {
-      sendCmd({ type: 'build', tx, ty, bType: it.type });
-      closeTileModal();
-    });
-    container.appendChild(btn);
+  for (const grp of groups) {
+    const hdr = document.createElement('div');
+    hdr.className = 'build-group-title';
+    hdr.textContent = grp.label;
+    container.appendChild(hdr);
+
+    for (const it of grp.items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'build-item';
+      btn.disabled = !it.can;
+      btn.innerHTML = `
+        <img src="${it.img}" alt="" />
+        <div class="build-info">
+          <div class="build-name"><span>${it.name}</span><span class="build-cost">${it.cost}</span></div>
+          <div class="build-desc">${it.desc}</div>
+        </div>
+      `;
+      btn.addEventListener('click', () => {
+        sendCmd({ type: 'build', tx, ty, bType: it.type });
+        closeTileModal();
+      });
+      container.appendChild(btn);
+    }
   }
 }
 
@@ -690,9 +735,15 @@ function renderUpgradePanel(container, b, me, room) {
     nextInfo = reqOk ? `升級至 ${next.name}：${costParts.join(' + ')}` : `需床鋪 Lv.${next.reqBed}`;
   }
 
+  const curSprite = getBuildingSpriteKey(b.type, b.lv);
+  const nextSprite = next ? getBuildingSpriteKey(b.type, b.lv + 1) : null;
+  const evolvePreview = (nextSprite && nextSprite !== curSprite)
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png" alt="" title="升級後新外觀" />`
+    : '';
+
   box.innerHTML = `
     <div class="upgrade-head">
-      <img src="/assets/${b.type}.png" alt="" />
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${title}</strong>
         <div>${statDesc}</div>
