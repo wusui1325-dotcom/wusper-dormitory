@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Wusper Dormitory — 猛鬼宿舍</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- Screen 1: First-Entry Nickname -->
+  <section id="screen-nickname" class="screen">
+    <div class="card card-narrow">
+      <div class="brand-mark">WUSPER DORMITORY</div>
+      <h1 class="title-serif">猛鬼宿舍</h1>
+      <p class="subtitle">午夜關燈前，請先登記你的住宿暱稱。</p>
+      <form id="nickname-form" class="stack">
+        <label class="field-label" for="nickname-input">玩家暱稱（2 至 16 字）</label>
+        <input id="nickname-input" class="text-input" type="text" maxlength="16" autocomplete="off" placeholder="輸入你的暱稱" required />
+        <button type="submit" class="btn btn-primary">確認進入</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Screen 2: Matchmaking Lobby -->
+  <section id="screen-lobby" class="screen hidden">
+    <header class="lobby-header">
+      <div class="lobby-brand">
+        <span class="brand-mark">WUSPER DORMITORY</span>
+        <span class="brand-sub">猛鬼宿舍 · 聯機版</span>
+      </div>
+      <div class="lobby-user">
+        <span class="user-label">宿友</span>
+        <strong id="lobby-nickname" class="user-name"></strong>
+        <button id="btn-edit-name" class="btn btn-ghost btn-sm" type="button">更改暱稱</button>
+      </div>
+    </header>
+
+    <main class="lobby-main">
+      <div class="card card-match">
+        <div class="section-tag">雙人即時對抗</div>
+        <h2 class="title-serif">線上匹配</h2>
+        <p class="match-desc">
+          每局固定 <strong>6 名躺平者</strong> 對抗 <strong>1 名獵夢者</strong>。<br />
+          兩名真實玩家匹配成功後，系統隨機抽選一人扮演獵夢者、另一人扮演躺平者，其餘 5 個席位由 AI 補齊。
+        </p>
+
+        <div class="match-rules-grid">
+          <div class="rule-item">
+            <span class="rule-key">開局階段</span>
+            <span class="rule-val">30 秒禁錮倒數，躺平者由中央出發尋床關門</span>
+          </div>
+          <div class="rule-item">
+            <span class="rule-key">發育對抗</span>
+            <span class="rule-val">升級床鋪、房門、炮台、遊戲機與高科技設施</span>
+          </div>
+          <div class="rule-item">
+            <span class="rule-key">勝利條件</span>
+            <span class="rule-val">擊殺獵夢者即躺平者勝；全滅躺平者即獵夢者勝</span>
+          </div>
+        </div>
+
+        <div id="match-status-box" class="status-box hidden">
+          <div class="status-spinner"></div>
+          <div class="status-text-group">
+            <div id="match-status-title" class="status-title">正在搜尋對手...</div>
+            <div id="match-status-sub" class="status-sub">已等待 0 秒</div>
+          </div>
+        </div>
+
+        <div class="match-actions">
+          <button id="btn-match-start" class="btn btn-primary btn-lg" type="button">開始雙人匹配</button>
+          <button id="btn-match-cancel" class="btn btn-danger btn-lg hidden" type="button">取消匹配</button>
+        </div>
+      </div>
+    </main>
+
+    <footer class="lobby-footer">
+      <button id="btn-open-training" class="btn btn-secondary btn-training" type="button">
+        <span>進入人機訓練</span>
+        <span class="btn-sub">單人自選躺平者或獵夢者</span>
+      </button>
+    </footer>
+  </section>
+
+  <!-- Screen 3: Bot Training Room -->
+  <section id="screen-training" class="screen hidden">
+    <div class="card card-training">
+      <div class="section-tag">單人訓練室</div>
+      <h2 class="title-serif">選擇你的陣營</h2>
+      <p class="subtitle">完整 6 名躺平者對抗 1 名獵夢者，其餘席位由 AI 接管。</p>
+
+      <div class="role-grid">
+        <button id="role-pick-sleeper" class="role-card selected" type="button" data-role="sleeper">
+          <img src="/assets/sleeper.png" alt="躺平者" class="role-preview" />
+          <div class="role-title">躺平者</div>
+          <div class="role-desc">開局尋找宿舍上床關門，靠床鋪與礦機累積金幣與電力，建造炮台、維修台與高科技設施擊殺獵夢者。</div>
+        </button>
+
+        <button id="role-pick-hunter" class="role-card" type="button" data-role="hunter">
+          <img src="/assets/hunter.png" alt="獵夢者" class="role-preview" />
+          <div class="role-title">獵夢者</div>
+          <div class="role-desc">30 秒解除禁錮後於邊緣出擊，攻擊房門與擊殺宿友累積經驗升級，施放狂暴與震懾摧毀所有防線。</div>
+        </button>
+      </div>
+
+      <div class="difficulty-row">
+        <span class="field-label">AI 強度</span>
+        <div class="segmented">
+          <button type="button" class="seg-btn active" data-diff="normal">標準</button>
+          <button type="button" class="seg-btn" data-diff="hard">進階</button>
+        </div>
+      </div>
+
+      <div class="training-actions">
+        <button id="btn-training-back" class="btn btn-ghost" type="button">返回匹配頁面</button>
+        <button id="btn-training-start" class="btn btn-primary" type="button">開始訓練對局</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screen 4: In-Game Canvas & HUD -->
+  <section id="screen-game" class="screen screen-game hidden">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Top HUD -->
+    <div class="hud-top">
+      <div class="hud-group hud-left">
+        <span id="hud-role-badge" class="badge">躺平者</span>
+        <div id="hud-sleeper-stats" class="stat-row">
+          <div class="stat-pill">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5h5M9.5 14.5h5"/></svg>
+            <span id="hud-gold">0</span>
+            <small id="hud-gps">+0/s</small>
+          </div>
+          <div class="stat-pill">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span id="hud-power">0</span>
+            <small id="hud-pps">+0/s</small>
+          </div>
+        </div>
+        <div id="hud-hunter-stats" class="stat-row hidden">
+          <div class="stat-pill">
+            <span class="pill-lbl">LV</span>
+            <strong id="hud-hlv">1</strong>
+          </div>
+          <div class="stat-pill">
+            <span class="pill-lbl">血量</span>
+            <span id="hud-hhp">420/420</span>
+          </div>
+          <div class="stat-pill">
+            <span class="pill-lbl">經驗</span>
+            <span id="hud-hxp">0/80</span>
+          </div>
+          <div class="stat-pill">
+            <span class="pill-lbl">擊殺</span>
+            <span id="hud-hkills">0/6</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div id="hud-phase-banner" class="phase-banner">獵夢者蘇醒倒數 30s</div>
+        <div id="hud-alive-count" class="phase-sub">存活躺平者 6 / 6</div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <button id="btn-mute" class="btn btn-hud" type="button" title="音效開關">音效: 開</button>
+        <button id="btn-center-cam" class="btn btn-hud" type="button" title="回到角色">定位</button>
+        <button id="btn-leave-game" class="btn btn-hud btn-hud-danger" type="button">退出</button>
+      </div>
+    </div>
+
+    <!-- Combat Feed -->
+    <div id="combat-feed" class="combat-feed"></div>
+
+    <!-- Toast -->
+    <div id="game-toast" class="game-toast hidden"></div>
+
+    <!-- Bottom HUD Action Bar -->
+    <div class="hud-bottom">
+      <div id="hud-walk-hint" class="action-hint hidden">
+        使用 WASD / 方向鍵或點擊地圖移動，進入任意空宿舍並靠近床鋪即可自動上床關門
+      </div>
+
+      <div id="hud-sleeper-bar" class="action-bar hidden">
+        <button id="act-upgrade-bed" class="act-btn" type="button">
+          <img src="/assets/bed.png" alt="" class="act-ico" />
+          <div class="act-meta">
+            <div class="act-title">升級床鋪 <span id="lbl-bed-lv">Lv.1</span></div>
+            <div id="lbl-bed-cost" class="act-cost">25 金</div>
+          </div>
+        </button>
+        <button id="act-upgrade-door" class="act-btn" type="button">
+          <svg class="act-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="2" width="16" height="20" rx="1"/><circle cx="16" cy="12" r="1.2"/></svg>
+          <div class="act-meta">
+            <div class="act-title">升級房門 <span id="lbl-door-lv">Lv.1</span></div>
+            <div id="lbl-door-cost" class="act-cost">16 金（滿血）</div>
+          </div>
+        </button>
+        <button id="act-repair-door" class="act-btn" type="button">
+          <img src="/assets/repair.png" alt="" class="act-ico" />
+          <div class="act-meta">
+            <div class="act-title">緊急維修 [空白鍵]</div>
+            <div id="lbl-repair-cd" class="act-cost">就緒（4秒回35%）</div>
+          </div>
+        </button>
+        <div class="act-tip">點擊房內空地建造設施 · 拖曳平移畫面 · 滾輪縮放</div>
+      </div>
+
+      <div id="hud-hunter-bar" class="action-bar hidden">
+        <button id="act-skill-frenzy" class="act-btn act-btn-crimson" type="button">
+          <svg class="act-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+          <div class="act-meta">
+            <div class="act-title">猛鬼狂暴 [Q]</div>
+            <div id="lbl-frenzy-cd" class="act-cost">就緒（+85%攻速）</div>
+          </div>
+        </button>
+        <button id="act-skill-shock" class="act-btn act-btn-crimson" type="button">
+          <svg class="act-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+          <div class="act-meta">
+            <div class="act-title">猛鬼震懾 [E]</div>
+            <div id="lbl-shock-cd" class="act-cost">就緒（暈炮台3秒）</div>
+          </div>
+        </button>
+        <div class="act-tip">WASD 或點擊移動 · 貼近房門自動攻擊獲經驗 · 殘血回四角邊緣禁區回血</div>
+      </div>
+    </div>
+
+    <!-- Build / Upgrade Popover Modal -->
+    <div id="tile-modal" class="tile-modal hidden">
+      <div class="tile-modal-header">
+        <strong id="tile-modal-title">建造設施</strong>
+        <button id="tile-modal-close" class="btn-icon-close" type="button">關閉</button>
+      </div>
+      <div id="tile-modal-body" class="tile-modal-body"></div>
+    </div>
+
+    <!-- Match End Overlay -->
+    <div id="overlay-result" class="overlay-result hidden">
+      <div class="card card-result">
+        <div id="result-tag" class="section-tag">對局結束</div>
+        <h2 id="result-title" class="title-serif">勝利</h2>
+        <p id="result-reason" class="subtitle"></p>
+        <div id="result-stats" class="result-stats"></div>
+        <div class="training-actions">
+          <button id="btn-result-lobby" class="btn btn-secondary" type="button">返回匹配大廳</button>
+          <button id="btn-result-again" class="btn btn-primary" type="button">再來一局</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

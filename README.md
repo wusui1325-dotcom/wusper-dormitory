@@ -1,2 +1,28 @@
-# wusper-dormitory
-Wusper Dormitory — 2D Top-Down Haunted Dorm web game with 2-player online matchmaking (Cloudflare Workers + Durable Objects) &amp; Bot Training.
+# Wusper Dormitory — 猛鬼宿舍
+
+2D 垂直俯視角網頁版《猛鬼宿舍（Haunted Dorm）》復刻，支援 **雙人即時線上匹配（Cloudflare Workers + Durable Objects）** 與 **單人人機訓練**，全套寫實非 Q 版俯視角遊戲素材由 Nano Banana 生成。
+
+線上遊玩：[https://dor.wusper.com](https://dor.wusper.com)
+
+## 核心玩法與特色
+
+- **首次進入登記暱稱**：自動記錄玩家暱稱，隨時可於大廳更改。
+- **雙人即時匹配**：每局固定 **6 名躺平者** 對抗 **1 名獵夢者**。兩名真實玩家配對成功後隨機分配一人為獵夢者、一人為躺平者，其餘 5 個席位由 AI 補齊。
+- **單人人機訓練**：匹配大廳下方一鍵進入訓練室，自由選擇扮演「躺平者」或「獵夢者」，並可切換標準／進階 AI 強度。
+- **30 秒開局倒數**：6 名躺平者於宿舍中庭出生，進入任意空房並靠近床鋪即自動上床關門；獵夢者於隨機邊緣禁區出生並禁錮至倒數結束。
+- **完整發育與防禦建築體系**：
+  - 床鋪（Lv.1–11 經濟產出）、房門（Lv.1–11，升級即回滿血 + 緊急維修主動技能）
+  - 防禦炮台（Lv.1–10 自動旋轉鎖敵）、遊戲機（Lv.1–5 發電）、維修台（最高 4 座自動回門血）、礦機（銅／銀／金／鑽石礦）
+  - 高科技設施：老舊冰箱（降攻速 20%）、鐵製取款機（攻擊生財）、符咒彈射器（30% 機率定身獵夢者 3 秒）、黃銅能量罩（低血量 3 秒無敵）、鐵網誘捕裝置（低血量束縛 3.5 秒）
+- **獵夢者成長與技能**：攻擊房門獲得經驗、擊殺躺平者獲得大量經驗並回血；支援「猛鬼狂暴」與「猛鬼震懾」技能，以及殘血撤回邊緣禁區回血機制。
+
+## 專案結構
+
+- `src/shared/constants.js` — 地圖網格、房間定義、建築與獵夢者數值表
+- `src/shared/engine.js` — 瀏覽器與 Cloudflare Durable Object 共享的權威遊戲引擎與 AI
+- `src/worker.js` — Cloudflare Worker + `MatchmakerDO`（雙人配對）+ `GameRoomDO`（20Hz 即時同步）
+- `public/` — 靜態前端（`index.html`, `style.css`, `js/*`, `assets/*`）
+
+## 授權
+
+MIT License

@@ -1,0 +1,13 @@
+name = "wusper-dormitory-api"
+main = "src/worker.js"
+compatibility_date = "2026-01-01"
+
+[durable_objects]
+bindings = [
+  { name = "MATCHMAKER", class_name = "MatchmakerDO" },
+  { name = "GAME_ROOM", class_name = "GameRoomDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MatchmakerDO", "GameRoomDO"]

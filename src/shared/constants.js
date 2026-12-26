@@ -1,0 +1,268 @@
+// Shared constants, map definition, building tables, and hunter progression
+// Zero external dependencies; runs identically in Browser and Cloudflare Durable Objects.
+
+export const TILE_SIZE = 56;
+export const MAP_COLS = 36;
+export const MAP_ROWS = 26;
+export const WORLD_W = MAP_COLS * TILE_SIZE;
+export const WORLD_H = MAP_ROWS * TILE_SIZE;
+
+export const PREP_SECONDS = 30;
+export const SLEEPER_COUNT = 6;
+
+// Tile types
+export const T_VOID = 0;
+export const T_HALL = 1;
+export const T_WALL = 2;
+export const T_ROOM = 3;
+export const T_DOOR = 4;
+export const T_BED = 5;
+export const T_HEAL = 6; // Hunter edge spawn & healing gate
+
+// 10 dorm rooms arranged around a central corridor courtyard
+// Each room: { id, name, x, y, w, h, door: [dx, dy], bed: [bx, by], facing }
+// Coordinates are interior floor bounds; walls surround [x-1..x+w, y-1..y+h]
+export const ROOM_DEFS = [
+  // Top row (4 rooms)
+  { id: 0, name: '101 宿舍', x: 3,  y: 3,  w: 5, h: 4, door: [5, 7],  bed: [4, 3],  facing: 'S' },
+  { id: 1, name: '102 宿舍', x: 11, y: 3,  w: 5, h: 4, door: [13, 7], bed: [12, 3], facing: 'S' },
+  { id: 2, name: '103 宿舍', x: 20, y: 3,  w: 5, h: 4, door: [22, 7], bed: [23, 3], facing: 'S' },
+  { id: 3, name: '104 宿舍', x: 28, y: 3,  w: 5, h: 4, door: [30, 7], bed: [31, 3], facing: 'S' },
+  // Middle sides (2 large rooms)
+  { id: 4, name: '201 宿舍', x: 3,  y: 11, w: 5, h: 4, door: [8, 12],  bed: [3, 12],  facing: 'E' },
+  { id: 5, name: '202 宿舍', x: 28, y: 11, w: 5, h: 4, door: [27, 12], bed: [32, 12], facing: 'W' },
+  // Bottom row (4 rooms)
+  { id: 6, name: '301 宿舍', x: 3,  y: 19, w: 5, h: 4, door: [5, 18],  bed: [4, 22],  facing: 'N' },
+  { id: 7, name: '302 宿舍', x: 11, y: 19, w: 5, h: 4, door: [13, 18], bed: [12, 22], facing: 'N' },
+  { id: 8, name: '303 宿舍', x: 20, y: 19, w: 5, h: 4, door: [22, 18], bed: [23, 22], facing: 'N' },
+  { id: 9, name: '304 宿舍', x: 28, y: 19, w: 5, h: 4, door: [30, 18], bed: [31, 22], facing: 'N' },
+];
+
+// 4 edge spawn & healing zones for the Hunter
+export const HUNTER_SPAWNS = [
+  { id: 0, name: '北門禁區', tx: 17, ty: 1 },
+  { id: 1, name: '南門禁區', tx: 17, ty: 24 },
+  { id: 2, name: '西門禁區', tx: 1,  ty: 13 },
+  { id: 3, name: '東門禁區', tx: 34, ty: 13 },
+];
+
+// 6 sleeper center spawn points
+export const SLEEPER_SPAWNS = [
+  { tx: 16, ty: 11 },
+  { tx: 18, ty: 11 },
+  { tx: 20, ty: 11 },
+  { tx: 16, ty: 14 },
+  { tx: 18, ty: 14 },
+  { tx: 20, ty: 14 },
+];
+
+export const AI_NAMES = [
+  '陳志明', '林雅婷', '張家豪', '吳佩珊', '黃俊傑', '周子涵',
+  '李承翰', '王思穎', '劉宇軒', '鄭怡君'
+];
+
+// Bed upgrade levels (1-indexed: level 1..11)
+export const BED_LEVELS = [
+  null,
+  { lv: 1,  name: '破舊鐵床',   gps: 1,    costGold: 0,     costPower: 0,   reqDoor: 1 },
+  { lv: 2,  name: '木板床',     gps: 2,    costGold: 25,    costPower: 0,   reqDoor: 1 },
+  { lv: 3,  name: '單人鐵架床', gps: 4,    costGold: 50,    costPower: 0,   reqDoor: 2 },
+  { lv: 4,  name: '雙層宿舍床', gps: 8,    costGold: 100,   costPower: 0,   reqDoor: 3 },
+  { lv: 5,  name: '加厚彈簧床', gps: 16,   costGold: 200,   costPower: 0,   reqDoor: 4 },
+  { lv: 6,  name: '胡桃木床',   gps: 32,   costGold: 400,   costPower: 0,   reqDoor: 5 },
+  { lv: 7,  name: '記憶棉軟床', gps: 64,   costGold: 800,   costPower: 16,  reqDoor: 6 },
+  { lv: 8,  name: '紅木雕花床', gps: 128,  costGold: 1600,  costPower: 32,  reqDoor: 7 },
+  { lv: 9,  name: '黃銅帷帳床', gps: 256,  costGold: 3200,  costPower: 64,  reqDoor: 8 },
+  { lv: 10, name: '黑曜石安眠床', gps: 512, costGold: 6400,  costPower: 128, reqDoor: 9 },
+  { lv: 11, name: '秘銀聖眠床', gps: 1024, costGold: 12800, costPower: 256, reqDoor: 10 },
+];
+
+// Door upgrade levels (1-indexed: level 1..11)
+export const DOOR_LEVELS = [
+  null,
+  { lv: 1,  name: '老舊木門',   hp: 180,    costGold: 0,    costPower: 0 },
+  { lv: 2,  name: '鐵皮門 I',   hp: 380,    costGold: 16,   costPower: 0 },
+  { lv: 3,  name: '鐵皮門 II',  hp: 760,    costGold: 32,   costPower: 0 },
+  { lv: 4,  name: '鐵門 III',   hp: 1500,   costGold: 64,   costPower: 0 },
+  { lv: 5,  name: '加固鐵門',   hp: 3000,   costGold: 128,  costPower: 0 },
+  { lv: 6,  name: '鋼門 I',     hp: 4200,   costGold: 256,  costPower: 8 },
+  { lv: 7,  name: '鋼門 II',    hp: 8500,   costGold: 512,  costPower: 16 },
+  { lv: 8,  name: '鋼門 III',   hp: 17000,  costGold: 1024, costPower: 32 },
+  { lv: 9,  name: '重裝鋼門',   hp: 34000,  costGold: 2048, costPower: 64 },
+  { lv: 10, name: '振金門 I',   hp: 68000,  costGold: 4096, costPower: 128 },
+  { lv: 11, name: '振金門 II',  hp: 136000, costGold: 8192, costPower: 256 },
+];
+
+// Turret upgrade levels (1-indexed: level 1..10)
+export const TURRET_LEVELS = [
+  null,
+  { lv: 1,  name: '簡易機槍台', dmg: 7,    range: 4.8, rate: 0.90, costGold: 8,    costPower: 0 },
+  { lv: 2,  name: '雙管土炮',   dmg: 14,   range: 5.1, rate: 0.88, costGold: 16,   costPower: 0 },
+  { lv: 3,  name: '鑄鐵火炮',   dmg: 28,   range: 5.4, rate: 0.85, costGold: 32,   costPower: 0 },
+  { lv: 4,  name: '重型機炮',   dmg: 56,   range: 5.7, rate: 0.82, costGold: 64,   costPower: 0 },
+  { lv: 5,  name: '黃銅連發炮', dmg: 112,  range: 6.0, rate: 0.80, costGold: 128,  costPower: 8 },
+  { lv: 6,  name: '穿甲炮台',   dmg: 224,  range: 6.3, rate: 0.78, costGold: 256,  costPower: 16 },
+  { lv: 7,  name: '高爆火砲',   dmg: 448,  range: 6.7, rate: 0.76, costGold: 512,  costPower: 32 },
+  { lv: 8,  name: '重鋼攻城炮', dmg: 896,  range: 7.1, rate: 0.74, costGold: 1024, costPower: 64 },
+  { lv: 9,  name: '烈焰雙管炮', dmg: 1792, range: 7.5, rate: 0.72, costGold: 2048, costPower: 128 },
+  { lv: 10, name: '鎮魂重砲',   dmg: 3584, range: 8.0, rate: 0.70, costGold: 4096, costPower: 256 },
+];
+
+// Game Console (Power generator) levels
+export const CONSOLE_LEVELS = [
+  null,
+  { lv: 1, name: '舊型電腦',   pps: 0.5, costGold: 200,  costPower: 0, reqBed: 4 },
+  { lv: 2, name: 'CRT 遊戲機', pps: 2,   costGold: 400,  costPower: 0, reqBed: 5 },
+  { lv: 3, name: '超頻主機',   pps: 4,   costGold: 800,  costPower: 0, reqBed: 6 },
+  { lv: 4, name: '工業工作站', pps: 8,   costGold: 1600, costPower: 0, reqBed: 7 },
+  { lv: 5, name: '高壓發電台', pps: 16,  costGold: 3200, costPower: 0, reqBed: 8 },
+];
+
+// Ore Mine levels
+export const MINE_LEVELS = [
+  null,
+  { lv: 1, name: '銅礦機',   gps: 8,   costGold: 0, costPower: 128 },
+  { lv: 2, name: '銀礦機',   gps: 32,  costGold: 0, costPower: 512 },
+  { lv: 3, name: '金礦機',   gps: 128, costGold: 0, costPower: 2048 },
+  { lv: 4, name: '鑽石礦機', gps: 512, costGold: 0, costPower: 4096 },
+];
+
+// Repair Bench levels
+export const REPAIR_LEVELS = [
+  null,
+  { lv: 1, name: '維修台 I',  healPct: 0.02,  costGold: 0, costPower: 64 },
+  { lv: 2, name: '維修台 II', healPct: 0.035, costGold: 0, costPower: 256 },
+];
+
+// Special single-instance gadgets per room
+export const GADGET_DEFS = {
+  fridge: {
+    id: 'fridge',
+    name: '老舊冰箱',
+    desc: '降低攻擊房門的獵夢者 20% 攻速',
+    costGold: 0,
+    costPower: 256,
+    maxPerRoom: 1,
+    sprite: 'fridge',
+  },
+  atm: {
+    id: 'atm',
+    name: '鐵製取款機',
+    desc: '炮台每次攻擊額外竊取金幣',
+    costGold: 0,
+    costPower: 256,
+    maxPerRoom: 1,
+    sprite: 'atm',
+  },
+  talisman: {
+    id: 'talisman',
+    name: '符咒彈射器',
+    desc: '獵夢者施放技能時有 30% 機率將其定身 3 秒',
+    costGold: 0,
+    costPower: 512,
+    maxPerRoom: 1,
+    sprite: 'talisman',
+  },
+  shield: {
+    id: 'shield',
+    name: '黃銅能量罩',
+    desc: '房門血量低於 30% 時自動觸發 3 秒無敵（冷卻 25 秒）',
+    costGold: 0,
+    costPower: 512,
+    maxPerRoom: 1,
+    sprite: 'shield',
+  },
+  trap: {
+    id: 'trap',
+    name: '鐵網誘捕裝置',
+    desc: '獵夢者血量低於 35% 時發射鐵網束縛 3.5 秒（冷卻 20 秒）',
+    costGold: 0,
+    costPower: 1024,
+    maxPerRoom: 1,
+    sprite: 'trap',
+  },
+};
+
+// Hunter Level Table (Lv 1 .. Lv 13)
+export const HUNTER_LEVELS = [
+  null,
+  { lv: 1,  maxHp: 360,    atk: 14,    xpNext: 100,  speed: 156 },
+  { lv: 2,  maxHp: 620,    atk: 24,    xpNext: 180,  speed: 160 },
+  { lv: 3,  maxHp: 1080,   atk: 44,    xpNext: 280,  speed: 164 },
+  { lv: 4,  maxHp: 1900,   atk: 82,    xpNext: 400,  speed: 168 },
+  { lv: 5,  maxHp: 4000,   atk: 190,   xpNext: 450,  speed: 174 },
+  { lv: 6,  maxHp: 7200,   atk: 350,   xpNext: 620,  speed: 178 },
+  { lv: 7,  maxHp: 13000,  atk: 640,   xpNext: 840,  speed: 182 },
+  { lv: 8,  maxHp: 23500,  atk: 1180,  xpNext: 1120, speed: 186 },
+  { lv: 9,  maxHp: 42000,  atk: 2150,  xpNext: 1500, speed: 190 },
+  { lv: 10, maxHp: 76000,  atk: 3900,  xpNext: 2000, speed: 194 },
+  { lv: 11, maxHp: 135000, atk: 7000,  xpNext: 2600, speed: 198 },
+  { lv: 12, maxHp: 240000, atk: 12500, xpNext: 3400, speed: 202 },
+  { lv: 13, maxHp: 420000, atk: 22000, xpNext: 999999, speed: 208 },
+];
+
+export const HUNTER_XP_DOOR_HIT = 12;
+export const HUNTER_XP_KILL = 150;
+
+export const SKILL_REPAIR_CD = 30;
+export const SKILL_FRENZY_CD = 18;
+export const SKILL_FRENZY_DUR = 4;
+export const SKILL_SHOCK_CD = 22;
+export const SKILL_SHOCK_DUR = 3;
+
+// Build static tile grid once
+export function createMapGrid() {
+  const grid = Array.from({ length: MAP_ROWS }, () => new Uint8Array(MAP_COLS));
+
+  // Outer perimeter wall
+  for (let y = 0; y < MAP_ROWS; y++) {
+    for (let x = 0; x < MAP_COLS; x++) {
+      if (y === 0 || y === MAP_ROWS - 1 || x === 0 || x === MAP_COLS - 1) {
+        grid[y][x] = T_WALL;
+      } else {
+        grid[y][x] = T_HALL;
+      }
+    }
+  }
+
+  // Carve rooms + surrounding walls + door + bed
+  for (const r of ROOM_DEFS) {
+    for (let y = r.y - 1; y <= r.y + r.h; y++) {
+      for (let x = r.x - 1; x <= r.x + r.w; x++) {
+        if (y === r.y - 1 || y === r.y + r.h || x === r.x - 1 || x === r.x + r.w) {
+          grid[y][x] = T_WALL;
+        } else {
+          grid[y][x] = T_ROOM;
+        }
+      }
+    }
+    grid[r.door[1]][r.door[0]] = T_DOOR;
+    grid[r.bed[1]][r.bed[0]] = T_BED;
+  }
+
+  // Mark 4 edge hunter spawn/healing zones (2x2 or 1x2 area)
+  for (const s of HUNTER_SPAWNS) {
+    grid[s.ty][s.tx] = T_HEAL;
+    if (s.tx + 1 < MAP_COLS - 1 && grid[s.ty][s.tx + 1] === T_HALL) {
+      grid[s.ty][s.tx + 1] = T_HEAL;
+    }
+  }
+
+  return grid;
+}
+
+export function getRoomAtTile(tx, ty) {
+  for (const r of ROOM_DEFS) {
+    if (tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + r.h) return r;
+    if (tx === r.door[0] && ty === r.door[1]) return r;
+  }
+  return null;
+}
+
+export function isDoorOutsideTile(room) {
+  const [dx, dy] = room.door;
+  if (room.facing === 'S') return { tx: dx, ty: dy + 1 };
+  if (room.facing === 'N') return { tx: dx, ty: dy - 1 };
+  if (room.facing === 'E') return { tx: dx + 1, ty: dy };
+  return { tx: dx - 1, ty: dy };
+}

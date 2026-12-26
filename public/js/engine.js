@@ -1,0 +1,1184 @@
+import {
+  TILE_SIZE, MAP_COLS, MAP_ROWS, WORLD_W, WORLD_H,
+  PREP_SECONDS, SLEEPER_COUNT,
+  T_HALL, T_WALL, T_ROOM, T_DOOR, T_BED, T_HEAL,
+  ROOM_DEFS, HUNTER_SPAWNS, SLEEPER_SPAWNS, AI_NAMES,
+  BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
+  GADGET_DEFS, HUNTER_LEVELS, HUNTER_XP_DOOR_HIT, HUNTER_XP_KILL,
+  SKILL_REPAIR_CD, SKILL_FRENZY_CD, SKILL_FRENZY_DUR, SKILL_SHOCK_CD, SKILL_SHOCK_DUR,
+  createMapGrid, isDoorOutsideTile,
+} from './constants.js';
+
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
+function tileCenter(tx, ty) { return { x: (tx + 0.5) * TILE_SIZE, y: (ty + 0.5) * TILE_SIZE }; }
+
+export class GameEngine {
+  constructor(config = {}) {
+    // config: { mode: 'training'|'online', humanPlayers: [{ id, name, role: 'sleeper'|'hunter' }], aiDifficulty: 'normal'|'hard', seed }
+    this.grid = createMapGrid();
+    this.mode = config.mode || 'training';
+    this.aiDifficulty = config.aiDifficulty || 'normal';
+    this.elapsed = 0;
+    this.prepTimer = PREP_SECONDS;
+    this.phase = 'prep'; // 'prep' | 'hunt' | 'ended'
+    this.winner = null;  // 'hunter' | 'sleepers'
+    this.winReason = '';
+    this.events = [];    // transient combat/SFX events drained each snapshot
+    this.eventSeq = 0;
+
+    this.rooms = ROOM_DEFS.map(def => ({
+      id: def.id,
+      name: def.name,
+      x: def.x, y: def.y, w: def.w, h: def.h,
+      door: [...def.door],
+      bed: [...def.bed],
+      facing: def.facing,
+      ownerId: null,
+      doorClosed: false,
+      doorBroken: false,
+      doorLv: 1,
+      doorHp: DOOR_LEVELS[1].hp,
+      doorMaxHp: DOOR_LEVELS[1].hp,
+      bedLv: 1,
+      shieldTimer: 0,
+      shieldCd: 0,
+      trapCd: 0,
+      repairBurstTimer: 0,
+      buildings: {}, // key "tx,ty" -> { id, type, lv, tx, ty, angle, fireCd, stunTimer }
+    }));
+
+    // Assign human players & AI
+    const humans = config.humanPlayers || [];
+    const humanHunter = humans.find(p => p.role === 'hunter') || null;
+    const humanSleepers = humans.filter(p => p.role === 'sleeper');
+
+    const usedNames = new Set(humans.map(h => h.name));
+    const pool = AI_NAMES.filter(n => !usedNames.has(n));
+    const pickAiName = (idx) => pool[idx % pool.length] || `宿友 ${idx + 1}`;
+
+    // Create 6 sleepers
+    this.sleepers = [];
+    for (let i = 0; i < SLEEPER_COUNT; i++) {
+      const sp = SLEEPER_SPAWNS[i];
+      const pos = tileCenter(sp.tx, sp.ty);
+      const human = humanSleepers[i] || null;
+      this.sleepers.push({
+        id: human ? human.id : `ai_s_${i}`,
+        name: human ? human.name : pickAiName(i),
+        isAI: !human,
+        alive: true,
+        state: 'walking', // 'walking' | 'sleeping' | 'dead'
+        roomId: null,
+        x: pos.x,
+        y: pos.y,
+        vx: 0,
+        vy: 0,
+        facing: Math.PI / 2,
+        speed: 148,
+        gold: 0,
+        power: 0,
+        repairCd: 0,
+        // Input for human
+        inputDx: 0,
+        inputDy: 0,
+        moveTarget: null,
+        // AI state
+        aiTargetRoomId: null,
+        aiPath: [],
+        aiThinkCd: 0.4 + Math.random() * 0.6,
+      });
+    }
+
+    // Create Hunter at random edge spawn
+    const spawnIdx = typeof config.hunterSpawnIdx === 'number'
+      ? config.hunterSpawnIdx % HUNTER_SPAWNS.length
+      : Math.floor(Math.random() * HUNTER_SPAWNS.length);
+    const hSpawn = HUNTER_SPAWNS[spawnIdx];
+    const hPos = tileCenter(hSpawn.tx, hSpawn.ty);
+    const lv1 = HUNTER_LEVELS[1];
+
+    this.hunter = {
+      id: humanHunter ? humanHunter.id : 'ai_hunter',
+      name: humanHunter ? humanHunter.name : '獵夢者',
+      isAI: !humanHunter,
+      spawnIdx,
+      alive: true,
+      locked: true, // immobilized during 30s prep
+      x: hPos.x,
+      y: hPos.y,
+      facing: Math.PI / 2,
+      lv: 1,
+      xp: 0,
+      xpNext: lv1.xpNext,
+      hp: lv1.maxHp,
+      maxHp: lv1.maxHp,
+      atk: lv1.atk,
+      speed: lv1.speed,
+      atkCd: 0,
+      frenzyTimer: 0,
+      frenzyCd: 0,
+      shockCd: 0,
+      stunTimer: 0,
+      rootTimer: 0,
+      healing: false,
+      kills: 0,
+      inputDx: 0,
+      inputDy: 0,
+      moveTarget: null,
+      aiMode: 'hunt', // 'hunt' | 'heal'
+      aiTargetRoomId: null,
+      aiPath: [],
+      aiThinkCd: 0.5,
+      aiDoorTimer: 0,
+    };
+
+    this.projectiles = [];
+    this.nextProjId = 1;
+    this.nextBldId = 1;
+    this.ecoAccum = 0;
+
+    // Assign initial AI sleeper room targets (spread out across rooms)
+    const shuffledRoomIds = ROOM_DEFS.map(r => r.id).sort(() => Math.random() - 0.5);
+    let rIdx = 0;
+    for (const s of this.sleepers) {
+      if (s.isAI) {
+        s.aiTargetRoomId = shuffledRoomIds[rIdx++ % shuffledRoomIds.length];
+      }
+    }
+  }
+
+  pushEvent(type, payload = {}) {
+    this.eventSeq++;
+    this.events.push({ seq: this.eventSeq, type, ...payload });
+    if (this.events.length > 60) this.events.shift();
+  }
+
+  getSleeper(id) { return this.sleepers.find(s => s.id === id) || null; }
+  getRoom(id) { return this.rooms.find(r => r.id === id) || null; }
+
+  // Walkability check for movement collision
+  isTileWalkableFor(tx, ty, entityType, sleeperId = null) {
+    if (tx < 0 || tx >= MAP_COLS || ty < 0 || ty >= MAP_ROWS) return false;
+    const t = this.grid[ty][tx];
+    if (t === T_WALL) return false;
+    if (t === T_DOOR) {
+      const room = this.rooms.find(r => r.door[0] === tx && r.door[1] === ty);
+      if (!room) return true;
+      if (room.doorBroken || !room.doorClosed) return true;
+      // Closed door blocks Hunter and other sleepers
+      return false;
+    }
+    return true;
+  }
+
+  // BFS shortest path between tiles
+  findPath(startTx, startTy, goalTx, goalTy, entityType) {
+    if (startTx === goalTx && startTy === goalTy) return [];
+    const visited = new Uint8Array(MAP_COLS * MAP_ROWS);
+    const parent = new Int16Array(MAP_COLS * MAP_ROWS).fill(-1);
+    const q = [];
+    const startIdx = startTy * MAP_COLS + startTx;
+    visited[startIdx] = 1;
+    q.push(startIdx);
+
+    const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+    let found = -1;
+    let head = 0;
+    while (head < q.length) {
+      const cur = q[head++];
+      const cx = cur % MAP_COLS;
+      const cy = (cur / MAP_COLS) | 0;
+      if (cx === goalTx && cy === goalTy) { found = cur; break; }
+      for (const [dx, dy] of dirs) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx < 0 || nx >= MAP_COLS || ny < 0 || ny >= MAP_ROWS) continue;
+        const nIdx = ny * MAP_COLS + nx;
+        if (visited[nIdx]) continue;
+        if (nx === goalTx && ny === goalTy) {
+          visited[nIdx] = 1;
+          parent[nIdx] = cur;
+          found = nIdx;
+          break;
+        }
+        if (this.isTileWalkableFor(nx, ny, entityType)) {
+          visited[nIdx] = 1;
+          parent[nIdx] = cur;
+          q.push(nIdx);
+        }
+      }
+      if (found !== -1) break;
+    }
+    if (found === -1) return [];
+    const path = [];
+    let cur = found;
+    while (cur !== -1 && cur !== startIdx) {
+      path.push({ tx: cur % MAP_COLS, ty: (cur / MAP_COLS) | 0 });
+      cur = parent[cur];
+    }
+    path.reverse();
+    return path;
+  }
+
+  // Move entity smoothly with circle-tile collision
+  moveEntity(ent, dx, dy, speed, dt, entityType) {
+    const len = Math.hypot(dx, dy);
+    if (len < 0.001) return;
+    const ndx = dx / len;
+    const ndy = dy / len;
+    ent.facing = Math.atan2(ndy, ndx);
+    const stepX = ndx * speed * dt;
+    const stepY = ndy * speed * dt;
+    const r = 16;
+
+    const canStand = (px, py) => {
+      const corners = [
+        [px - r, py - r], [px + r, py - r],
+        [px - r, py + r], [px + r, py + r],
+      ];
+      for (const [cx, cy] of corners) {
+        const tx = Math.floor(cx / TILE_SIZE);
+        const ty = Math.floor(cy / TILE_SIZE);
+        if (!this.isTileWalkableFor(tx, ty, entityType, ent.id)) return false;
+      }
+      return true;
+    };
+
+    if (canStand(ent.x + stepX, ent.y)) ent.x += stepX;
+    if (canStand(ent.x, ent.y + stepY)) ent.y += stepY;
+    ent.x = clamp(ent.x, TILE_SIZE, WORLD_W - TILE_SIZE);
+    ent.y = clamp(ent.y, TILE_SIZE, WORLD_H - TILE_SIZE);
+  }
+
+  // Apply external player input (from browser or WebSocket)
+  handleCommand(playerId, cmd) {
+    if (this.phase === 'ended') return { ok: false, reason: '對局已結束' };
+
+    // Hunter commands
+    if (this.hunter.id === playerId) {
+      if (cmd.type === 'move') {
+        this.hunter.inputDx = clamp(Number(cmd.dx) || 0, -1, 1);
+        this.hunter.inputDy = clamp(Number(cmd.dy) || 0, -1, 1);
+        if (this.hunter.inputDx !== 0 || this.hunter.inputDy !== 0) {
+          this.hunter.moveTarget = null;
+        }
+        return { ok: true };
+      }
+      if (cmd.type === 'moveTo') {
+        this.hunter.moveTarget = { x: clamp(Number(cmd.x) || 0, 0, WORLD_W), y: clamp(Number(cmd.y) || 0, 0, WORLD_H) };
+        return { ok: true };
+      }
+      if (cmd.type === 'hunterSkill') {
+        return this.castHunterSkill(cmd.skill);
+      }
+      return { ok: false };
+    }
+
+    // Sleeper commands
+    const s = this.getSleeper(playerId);
+    if (!s || !s.alive) return { ok: false, reason: '角色已陣亡' };
+
+    if (cmd.type === 'move') {
+      if (s.state !== 'walking') return { ok: false };
+      s.inputDx = clamp(Number(cmd.dx) || 0, -1, 1);
+      s.inputDy = clamp(Number(cmd.dy) || 0, -1, 1);
+      if (s.inputDx !== 0 || s.inputDy !== 0) s.moveTarget = null;
+      return { ok: true };
+    }
+    if (cmd.type === 'moveTo') {
+      if (s.state !== 'walking') return { ok: false };
+      s.moveTarget = { x: clamp(Number(cmd.x) || 0, 0, WORLD_W), y: clamp(Number(cmd.y) || 0, 0, WORLD_H) };
+      return { ok: true };
+    }
+
+    // Building & upgrading require sleeping in a room
+    if (s.state !== 'sleeping' || s.roomId === null) {
+      return { ok: false, reason: '請先進入宿舍上床關門' };
+    }
+    const room = this.getRoom(s.roomId);
+    if (!room) return { ok: false };
+
+    if (cmd.type === 'upgradeBed') return this.upgradeBed(s, room);
+    if (cmd.type === 'upgradeDoor') return this.upgradeDoor(s, room);
+    if (cmd.type === 'repairDoor') return this.activateDoorRepair(s, room);
+    if (cmd.type === 'build') return this.buildAt(s, room, cmd.tx, cmd.ty, cmd.bType);
+    if (cmd.type === 'upgradeBuilding') return this.upgradeBuilding(s, room, cmd.tx, cmd.ty);
+    if (cmd.type === 'sellBuilding') return this.sellBuilding(s, room, cmd.tx, cmd.ty);
+
+    return { ok: false };
+  }
+
+  // ---- Sleeper economy & building actions ----
+  upgradeBed(s, room) {
+    const next = BED_LEVELS[room.bedLv + 1];
+    if (!next) return { ok: false, reason: '床鋪已達最高等級' };
+    if (room.doorLv < next.reqDoor) {
+      return { ok: false, reason: `需要房門達到 Lv.${next.reqDoor}` };
+    }
+    if (s.gold < next.costGold || s.power < next.costPower) {
+      return { ok: false, reason: '資源不足' };
+    }
+    s.gold -= next.costGold;
+    s.power -= next.costPower;
+    room.bedLv++;
+    this.pushEvent('upgrade', { roomId: room.id, what: 'bed', lv: room.bedLv, tx: room.bed[0], ty: room.bed[1] });
+    return { ok: true };
+  }
+
+  upgradeDoor(s, room) {
+    if (room.doorBroken) return { ok: false, reason: '房門已被摧毀' };
+    const next = DOOR_LEVELS[room.doorLv + 1];
+    if (!next) return { ok: false, reason: '房門已達最高等級' };
+    if (s.gold < next.costGold || s.power < next.costPower) {
+      return { ok: false, reason: '資源不足' };
+    }
+    s.gold -= next.costGold;
+    s.power -= next.costPower;
+    room.doorLv++;
+    room.doorMaxHp = next.hp;
+    room.doorHp = next.hp; // Upgrading door instantly restores 100% HP!
+    this.pushEvent('upgrade', { roomId: room.id, what: 'door', lv: room.doorLv, tx: room.door[0], ty: room.door[1] });
+    return { ok: true };
+  }
+
+  activateDoorRepair(s, room) {
+    if (room.doorBroken) return { ok: false, reason: '房門已被摧毀' };
+    if (s.repairCd > 0) return { ok: false, reason: '維修冷卻中' };
+    s.repairCd = SKILL_REPAIR_CD;
+    room.repairBurstTimer = 4.0;
+    this.pushEvent('repairSkill', { roomId: room.id, tx: room.door[0], ty: room.door[1] });
+    return { ok: true };
+  }
+
+  buildAt(s, room, tx, ty, bType) {
+    if (tx < room.x || tx >= room.x + room.w || ty < room.y || ty >= room.y + room.h) {
+      return { ok: false, reason: '只能在自己宿舍地板上建造' };
+    }
+    if (tx === room.bed[0] && ty === room.bed[1]) return { ok: false, reason: '該格為床鋪' };
+    const key = `${tx},${ty}`;
+    if (room.buildings[key]) return { ok: false, reason: '該格已有設施' };
+
+    let costGold = 0, costPower = 0;
+    if (bType === 'turret') {
+      costGold = TURRET_LEVELS[1].costGold;
+      costPower = TURRET_LEVELS[1].costPower;
+    } else if (bType === 'console') {
+      if (room.bedLv < CONSOLE_LEVELS[1].reqBed) {
+        return { ok: false, reason: `需要床鋪 Lv.${CONSOLE_LEVELS[1].reqBed}` };
+      }
+      costGold = CONSOLE_LEVELS[1].costGold;
+    } else if (bType === 'repair') {
+      const count = Object.values(room.buildings).filter(b => b.type === 'repair').length;
+      if (count >= 4) return { ok: false, reason: '維修台最多建造 4 座' };
+      costPower = REPAIR_LEVELS[1].costPower;
+    } else if (bType === 'mine') {
+      costPower = MINE_LEVELS[1].costPower;
+    } else if (GADGET_DEFS[bType]) {
+      const g = GADGET_DEFS[bType];
+      const count = Object.values(room.buildings).filter(b => b.type === bType).length;
+      if (count >= g.maxPerRoom) return { ok: false, reason: `${g.name}每房限建 1 座` };
+      costGold = g.costGold;
+      costPower = g.costPower;
+    } else {
+      return { ok: false, reason: '未知建築類型' };
+    }
+
+    if (s.gold < costGold || s.power < costPower) {
+      return { ok: false, reason: '資源不足' };
+    }
+    s.gold -= costGold;
+    s.power -= costPower;
+    room.buildings[key] = {
+      id: this.nextBldId++,
+      type: bType,
+      lv: 1,
+      tx,
+      ty,
+      angle: 0,
+      fireCd: 0,
+      stunTimer: 0,
+    };
+    this.pushEvent('build', { roomId: room.id, bType, tx, ty });
+    return { ok: true };
+  }
+
+  upgradeBuilding(s, room, tx, ty) {
+    const key = `${tx},${ty}`;
+    const b = room.buildings[key];
+    if (!b) return { ok: false, reason: '該格無設施' };
+
+    let table = null;
+    if (b.type === 'turret') table = TURRET_LEVELS;
+    else if (b.type === 'console') table = CONSOLE_LEVELS;
+    else if (b.type === 'mine') table = MINE_LEVELS;
+    else if (b.type === 'repair') table = REPAIR_LEVELS;
+    else return { ok: false, reason: '該設施無法升級' };
+
+    const next = table[b.lv + 1];
+    if (!next) return { ok: false, reason: '已達最高等級' };
+    if (next.reqBed && room.bedLv < next.reqBed) {
+      return { ok: false, reason: `需要床鋪 Lv.${next.reqBed}` };
+    }
+    if (s.gold < (next.costGold || 0) || s.power < (next.costPower || 0)) {
+      return { ok: false, reason: '資源不足' };
+    }
+    s.gold -= (next.costGold || 0);
+    s.power -= (next.costPower || 0);
+    b.lv++;
+    this.pushEvent('upgrade', { roomId: room.id, what: b.type, lv: b.lv, tx, ty });
+    return { ok: true };
+  }
+
+  sellBuilding(s, room, tx, ty) {
+    const key = `${tx},${ty}`;
+    const b = room.buildings[key];
+    if (!b) return { ok: false };
+    let refundGold = 0, refundPower = 0;
+    if (b.type === 'turret') {
+      refundGold = Math.floor(TURRET_LEVELS[b.lv].costGold * 0.5);
+      refundPower = Math.floor(TURRET_LEVELS[b.lv].costPower * 0.5);
+    } else if (b.type === 'console') {
+      refundGold = Math.floor(CONSOLE_LEVELS[b.lv].costGold * 0.5);
+    } else if (b.type === 'mine') {
+      refundPower = Math.floor(MINE_LEVELS[b.lv].costPower * 0.5);
+    } else if (b.type === 'repair') {
+      refundPower = Math.floor(REPAIR_LEVELS[b.lv].costPower * 0.5);
+    } else if (GADGET_DEFS[b.type]) {
+      refundGold = Math.floor(GADGET_DEFS[b.type].costGold * 0.5);
+      refundPower = Math.floor(GADGET_DEFS[b.type].costPower * 0.5);
+    }
+    s.gold += refundGold;
+    s.power += refundPower;
+    delete room.buildings[key];
+    this.pushEvent('sell', { roomId: room.id, tx, ty });
+    return { ok: true };
+  }
+
+  // ---- Hunter skills & XP ----
+  castHunterSkill(skill) {
+    const h = this.hunter;
+    if (!h.alive || h.locked || h.stunTimer > 0) return { ok: false };
+
+    if (skill === 'frenzy') {
+      if (h.frenzyCd > 0) return { ok: false, reason: '狂暴冷卻中' };
+      h.frenzyCd = SKILL_FRENZY_CD;
+      h.frenzyTimer = SKILL_FRENZY_DUR;
+      this.pushEvent('hunterSkill', { skill: 'frenzy', x: h.x, y: h.y });
+      this.checkTalismanCounter();
+      return { ok: true };
+    }
+    if (skill === 'shock') {
+      if (h.shockCd > 0) return { ok: false, reason: '震懾冷卻中' };
+      h.shockCd = SKILL_SHOCK_CD;
+      const shockRange = 6.5 * TILE_SIZE;
+      let stunnedCount = 0;
+      for (const room of this.rooms) {
+        for (const b of Object.values(room.buildings)) {
+          if (b.type === 'turret') {
+            const c = tileCenter(b.tx, b.ty);
+            if (dist(h.x, h.y, c.x, c.y) <= shockRange) {
+              b.stunTimer = SKILL_SHOCK_DUR;
+              stunnedCount++;
+            }
+          }
+        }
+      }
+      this.pushEvent('hunterSkill', { skill: 'shock', x: h.x, y: h.y, stunnedCount });
+      this.checkTalismanCounter();
+      return { ok: true };
+    }
+    return { ok: false };
+  }
+
+  checkTalismanCounter() {
+    const h = this.hunter;
+    for (const room of this.rooms) {
+      if (!room.ownerId || room.doorBroken) continue;
+      const hasTalisman = Object.values(room.buildings).some(b => b.type === 'talisman');
+      if (!hasTalisman) continue;
+      const dc = tileCenter(room.door[0], room.door[1]);
+      if (dist(h.x, h.y, dc.x, dc.y) <= 5.5 * TILE_SIZE) {
+        if (Math.random() < 0.30) {
+          h.stunTimer = Math.max(h.stunTimer, 3.0);
+          this.pushEvent('talismanStun', { roomId: room.id, x: h.x, y: h.y });
+          return;
+        }
+      }
+    }
+  }
+
+  grantHunterXp(amount) {
+    const h = this.hunter;
+    h.xp += amount;
+    while (h.lv < HUNTER_LEVELS.length - 1 && h.xp >= h.xpNext) {
+      h.xp -= h.xpNext;
+      h.lv++;
+      const stats = HUNTER_LEVELS[h.lv];
+      const hpGain = stats.maxHp - h.maxHp;
+      h.maxHp = stats.maxHp;
+      h.atk = stats.atk;
+      h.speed = stats.speed;
+      h.xpNext = stats.xpNext;
+      h.hp = Math.min(h.maxHp, h.hp + hpGain + Math.floor(h.maxHp * 0.25));
+      this.pushEvent('hunterLevelUp', { lv: h.lv, x: h.x, y: h.y });
+    }
+  }
+
+  // ---- Main simulation step ----
+  step(dt) {
+    if (this.phase === 'ended') return;
+    dt = Math.min(dt, 0.1);
+    this.elapsed += dt;
+
+    // 1. Prep phase countdown (30 seconds)
+    if (this.phase === 'prep') {
+      this.prepTimer -= dt;
+      if (this.prepTimer <= 0) {
+        this.prepTimer = 0;
+        this.phase = 'hunt';
+        this.hunter.locked = false;
+        this.pushEvent('huntStart', { spawnIdx: this.hunter.spawnIdx });
+      }
+    }
+
+    // 2. Update sleepers (movement, auto-bed, cooldowns, AI)
+    for (const s of this.sleepers) {
+      if (!s.alive) continue;
+      if (s.repairCd > 0) s.repairCd = Math.max(0, s.repairCd - dt);
+
+      if (s.state === 'walking') {
+        if (s.isAI) {
+          this.updateAiSleeperWalking(s, dt);
+        } else {
+          if (s.inputDx !== 0 || s.inputDy !== 0) {
+            this.moveEntity(s, s.inputDx, s.inputDy, s.speed, dt, 'sleeper');
+          } else if (s.moveTarget) {
+            const d = dist(s.x, s.y, s.moveTarget.x, s.moveTarget.y);
+            if (d < 8) {
+              s.moveTarget = null;
+            } else {
+              this.moveEntity(s, s.moveTarget.x - s.x, s.moveTarget.y - s.y, s.speed, dt, 'sleeper');
+            }
+          }
+        }
+        // Check automatic bed entry!
+        this.checkAutoBed(s);
+      } else if (s.state === 'sleeping') {
+        if (s.isAI) {
+          this.updateAiSleeperEconomy(s, dt);
+        }
+      }
+    }
+
+    // 3. Economy tick (every 1.0s)
+    this.ecoAccum += dt;
+    if (this.ecoAccum >= 1.0) {
+      this.ecoAccum -= 1.0;
+      for (const s of this.sleepers) {
+        if (!s.alive || s.state !== 'sleeping' || s.roomId === null) continue;
+        const room = this.getRoom(s.roomId);
+        if (!room) continue;
+
+        let gps = BED_LEVELS[room.bedLv].gps;
+        let pps = 0;
+        let repairPct = 0;
+        for (const b of Object.values(room.buildings)) {
+          if (b.type === 'console') pps += CONSOLE_LEVELS[b.lv].pps;
+          else if (b.type === 'mine') gps += MINE_LEVELS[b.lv].gps;
+          else if (b.type === 'repair') repairPct += REPAIR_LEVELS[b.lv].healPct;
+        }
+        s.gold += gps;
+        s.power += pps;
+        // Passive repair bench healing
+        if (!room.doorBroken && room.doorClosed && repairPct > 0 && room.doorHp < room.doorMaxHp) {
+          room.doorHp = Math.min(room.doorMaxHp, room.doorHp + room.doorMaxHp * repairPct);
+        }
+      }
+    }
+
+    // 4. Room timers (shield, repair burst, trap, turret shooting)
+    for (const room of this.rooms) {
+      if (room.shieldTimer > 0) room.shieldTimer = Math.max(0, room.shieldTimer - dt);
+      if (room.shieldCd > 0) room.shieldCd = Math.max(0, room.shieldCd - dt);
+      if (room.trapCd > 0) room.trapCd = Math.max(0, room.trapCd - dt);
+      if (room.repairBurstTimer > 0) {
+        room.repairBurstTimer = Math.max(0, room.repairBurstTimer - dt);
+        if (!room.doorBroken && room.doorHp < room.doorMaxHp) {
+          room.doorHp = Math.min(room.doorMaxHp, room.doorHp + room.doorMaxHp * (0.35 / 4.0) * dt);
+        }
+      }
+
+      if (!room.ownerId) continue;
+      const owner = this.getSleeper(room.ownerId);
+      if (!owner || !owner.alive) continue;
+
+      const hasAtm = Object.values(room.buildings).some(b => b.type === 'atm');
+      const hasTrap = Object.values(room.buildings).some(b => b.type === 'trap');
+
+      // Net trap trigger: if Hunter HP < 35% and within 5.5 tiles
+      if (hasTrap && room.trapCd <= 0 && !this.hunter.locked && this.hunter.alive && this.hunter.hp / this.hunter.maxHp <= 0.35) {
+        const dc = tileCenter(room.door[0], room.door[1]);
+        if (dist(this.hunter.x, this.hunter.y, dc.x, dc.y) <= 5.5 * TILE_SIZE) {
+          room.trapCd = 20;
+          this.hunter.rootTimer = Math.max(this.hunter.rootTimer, 3.5);
+          this.pushEvent('netTrap', { roomId: room.id, x: this.hunter.x, y: this.hunter.y });
+        }
+      }
+
+      // Turrets fire at Hunter
+      for (const b of Object.values(room.buildings)) {
+        if (b.type !== 'turret') continue;
+        if (b.stunTimer > 0) {
+          b.stunTimer = Math.max(0, b.stunTimer - dt);
+          continue;
+        }
+        if (b.fireCd > 0) b.fireCd = Math.max(0, b.fireCd - dt);
+        if (this.hunter.locked || !this.hunter.alive) continue;
+
+        const tSpec = TURRET_LEVELS[b.lv];
+        const bc = tileCenter(b.tx, b.ty);
+        const d = dist(bc.x, bc.y, this.hunter.x, this.hunter.y);
+        if (d <= tSpec.range * TILE_SIZE) {
+          b.angle = Math.atan2(this.hunter.y - bc.y, this.hunter.x - bc.x);
+          if (b.fireCd <= 0) {
+            b.fireCd = tSpec.rate;
+            this.projectiles.push({
+              id: this.nextProjId++,
+              x: bc.x + Math.cos(b.angle) * 18,
+              y: bc.y + Math.sin(b.angle) * 18,
+              tx: this.hunter.x,
+              ty: this.hunter.y,
+              dmg: tSpec.dmg,
+              lv: b.lv,
+              ownerId: owner.id,
+              speed: 520,
+            });
+            if (hasAtm) {
+              owner.gold += Math.max(1, Math.floor(Math.pow(2, b.lv - 1) * 0.5));
+            }
+          }
+        }
+      }
+    }
+
+    // 5. Update Projectiles
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      if (!this.hunter.alive) { this.projectiles.splice(i, 1); continue; }
+      const dx = this.hunter.x - p.x;
+      const dy = this.hunter.y - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d <= p.speed * dt + 14) {
+        this.hunter.hp = Math.max(0, this.hunter.hp - p.dmg);
+        this.projectiles.splice(i, 1);
+        if (this.hunter.hp <= 0) {
+          this.hunter.alive = false;
+          this.phase = 'ended';
+          this.winner = 'sleepers';
+          const killer = this.getSleeper(p.ownerId);
+          this.winReason = killer ? `${killer.name} 的防線擊殺了獵夢者！` : '躺平者防線成功擊殺獵夢者！';
+          this.pushEvent('hunterKilled', { killerName: killer ? killer.name : '' });
+          return;
+        }
+      } else {
+        p.x += (dx / d) * p.speed * dt;
+        p.y += (dy / d) * p.speed * dt;
+      }
+    }
+
+    // 6. Update Hunter
+    if (this.hunter.alive && !this.hunter.locked) {
+      this.updateHunter(dt);
+    }
+  }
+
+  checkAutoBed(s) {
+    for (const room of this.rooms) {
+      if (room.ownerId !== null || room.doorBroken) continue;
+      // Must be inside room bounds
+      const tx = Math.floor(s.x / TILE_SIZE);
+      const ty = Math.floor(s.y / TILE_SIZE);
+      if (tx < room.x || tx >= room.x + room.w || ty < room.y || ty >= room.y + room.h) continue;
+      const bc = tileCenter(room.bed[0], room.bed[1]);
+      if (dist(s.x, s.y, bc.x, bc.y) <= 1.35 * TILE_SIZE) {
+        room.ownerId = s.id;
+        room.doorClosed = true;
+        s.state = 'sleeping';
+        s.roomId = room.id;
+        s.x = bc.x;
+        s.y = bc.y;
+        s.inputDx = 0;
+        s.inputDy = 0;
+        s.moveTarget = null;
+        s.gold += 30; // Initial bed-claim allowance
+        this.pushEvent('bedClaim', { sleeperId: s.id, name: s.name, roomId: room.id, roomName: room.name });
+        return;
+      }
+    }
+  }
+
+  updateHunter(dt) {
+    const h = this.hunter;
+    if (h.atkCd > 0) h.atkCd = Math.max(0, h.atkCd - dt);
+    if (h.frenzyTimer > 0) h.frenzyTimer = Math.max(0, h.frenzyTimer - dt);
+    if (h.frenzyCd > 0) h.frenzyCd = Math.max(0, h.frenzyCd - dt);
+    if (h.shockCd > 0) h.shockCd = Math.max(0, h.shockCd - dt);
+    if (h.stunTimer > 0) h.stunTimer = Math.max(0, h.stunTimer - dt);
+    if (h.rootTimer > 0) h.rootTimer = Math.max(0, h.rootTimer - dt);
+
+    // Check if standing in any edge healing zone
+    h.healing = false;
+    for (const sp of HUNTER_SPAWNS) {
+      const sc = tileCenter(sp.tx, sp.ty);
+      if (dist(h.x, h.y, sc.x, sc.y) <= 1.9 * TILE_SIZE) {
+        h.healing = true;
+        if (h.hp < h.maxHp) {
+          h.hp = Math.min(h.maxHp, h.hp + h.maxHp * 0.12 * dt);
+        }
+        break;
+      }
+    }
+
+    if (h.stunTimer > 0) return; // Stunned: cannot move or attack
+
+    // Movement (blocked if rooted)
+    const moveSpeed = h.frenzyTimer > 0 ? h.speed * 1.18 : h.speed;
+    if (h.rootTimer <= 0) {
+      if (h.isAI) {
+        this.updateAiHunter(dt, moveSpeed);
+      } else {
+        if (h.inputDx !== 0 || h.inputDy !== 0) {
+          this.moveEntity(h, h.inputDx, h.inputDy, moveSpeed, dt, 'hunter');
+        } else if (h.moveTarget) {
+          const d = dist(h.x, h.y, h.moveTarget.x, h.moveTarget.y);
+          if (d < 10) {
+            h.moveTarget = null;
+          } else {
+            this.moveEntity(h, h.moveTarget.x - h.x, h.moveTarget.y - h.y, moveSpeed, dt, 'hunter');
+          }
+        }
+      }
+    }
+
+    // Combat check: 1) Kill any exposed sleeper within melee range
+    for (const s of this.sleepers) {
+      if (!s.alive) continue;
+      // Can only hit sleeper if sleeper is walking (outside) OR their room door is broken/open
+      let vulnerable = (s.state === 'walking');
+      if (s.state === 'sleeping' && s.roomId !== null) {
+        const room = this.getRoom(s.roomId);
+        if (room && (room.doorBroken || !room.doorClosed)) vulnerable = true;
+      }
+      if (vulnerable && dist(h.x, h.y, s.x, s.y) <= 1.05 * TILE_SIZE) {
+        this.killSleeper(s);
+        if (this.phase === 'ended') return;
+      }
+    }
+
+    // Combat check: 2) Attack adjacent closed door
+    if (h.atkCd <= 0) {
+      let targetRoom = null;
+      let bestDist = 1.48 * TILE_SIZE;
+      for (const room of this.rooms) {
+        if (!room.ownerId || !room.doorClosed || room.doorBroken) continue;
+        const dc = tileCenter(room.door[0], room.door[1]);
+        const d = dist(h.x, h.y, dc.x, dc.y);
+        if (d <= bestDist) {
+          bestDist = d;
+          targetRoom = room;
+        }
+      }
+      if (targetRoom) {
+        const hasFridge = Object.values(targetRoom.buildings).some(b => b.type === 'fridge');
+        let interval = h.frenzyTimer > 0 ? 0.54 : 1.0;
+        if (hasFridge) interval *= 1.25; // Fridge slows hunter attack speed by 20%
+        h.atkCd = interval;
+
+        const dmg = Math.floor(h.atk * (h.frenzyTimer > 0 ? 1.35 : 1.0));
+        const dc = tileCenter(targetRoom.door[0], targetRoom.door[1]);
+        h.facing = Math.atan2(dc.y - h.y, dc.x - h.x);
+
+        // Energy shield auto-trigger check
+        const hasShield = Object.values(targetRoom.buildings).some(b => b.type === 'shield');
+        if (hasShield && targetRoom.shieldCd <= 0 && targetRoom.shieldTimer <= 0 &&
+            (targetRoom.doorHp - dmg) / targetRoom.doorMaxHp < 0.30) {
+          targetRoom.shieldTimer = 3.0;
+          targetRoom.shieldCd = 25.0;
+          this.pushEvent('shieldTrigger', { roomId: targetRoom.id, tx: targetRoom.door[0], ty: targetRoom.door[1] });
+        }
+
+        // Apply door damage unless shielded
+        if (targetRoom.shieldTimer <= 0) {
+          targetRoom.doorHp = Math.max(0, targetRoom.doorHp - dmg);
+        }
+
+        // Hunter gains XP on every door hit!
+        this.grantHunterXp(HUNTER_XP_DOOR_HIT);
+        this.pushEvent('doorHit', {
+          roomId: targetRoom.id,
+          dmg: targetRoom.shieldTimer > 0 ? 0 : dmg,
+          tx: targetRoom.door[0],
+          ty: targetRoom.door[1],
+        });
+
+        if (targetRoom.doorHp <= 0) {
+          targetRoom.doorBroken = true;
+          targetRoom.doorClosed = false;
+          this.pushEvent('doorBreak', { roomId: targetRoom.id, roomName: targetRoom.name });
+        }
+      }
+    }
+  }
+
+  killSleeper(s) {
+    s.alive = false;
+    s.state = 'dead';
+    this.hunter.kills++;
+    this.hunter.hp = Math.min(this.hunter.maxHp, this.hunter.hp + Math.floor(this.hunter.maxHp * 0.30));
+    this.grantHunterXp(HUNTER_XP_KILL);
+
+    // Clear room buildings on owner death
+    if (s.roomId !== null) {
+      const room = this.getRoom(s.roomId);
+      if (room) {
+        room.buildings = {};
+      }
+    }
+    this.pushEvent('sleeperKilled', { sleeperId: s.id, name: s.name, x: s.x, y: s.y });
+
+    // Check if all 6 sleepers are dead
+    const remaining = this.sleepers.filter(x => x.alive).length;
+    if (remaining === 0) {
+      this.phase = 'ended';
+      this.winner = 'hunter';
+      this.winReason = `${this.hunter.name} 獵殺了所有 6 名躺平者！`;
+      this.pushEvent('hunterWin', { name: this.hunter.name });
+    }
+  }
+
+  // ---- AI Sleeper ----
+  updateAiSleeperWalking(s, dt) {
+    let targetRoom = this.getRoom(s.aiTargetRoomId);
+    if (!targetRoom || targetRoom.ownerId !== null || targetRoom.doorBroken) {
+      // Pick nearest available room
+      let best = null, bestD = Infinity;
+      for (const r of this.rooms) {
+        if (r.ownerId !== null || r.doorBroken) continue;
+        const bc = tileCenter(r.bed[0], r.bed[1]);
+        const d = dist(s.x, s.y, bc.x, bc.y);
+        if (d < bestD) { bestD = d; best = r; }
+      }
+      targetRoom = best;
+      s.aiTargetRoomId = best ? best.id : null;
+      s.aiPath = [];
+    }
+    if (!targetRoom) return;
+
+    const curTx = Math.floor(s.x / TILE_SIZE);
+    const curTy = Math.floor(s.y / TILE_SIZE);
+    if (s.aiPath.length === 0) {
+      s.aiPath = this.findPath(curTx, curTy, targetRoom.bed[0], targetRoom.bed[1], 'sleeper');
+    }
+    if (s.aiPath.length > 0) {
+      const next = s.aiPath[0];
+      const nc = tileCenter(next.tx, next.ty);
+      if (dist(s.x, s.y, nc.x, nc.y) < 10) {
+        s.aiPath.shift();
+      } else {
+        this.moveEntity(s, nc.x - s.x, nc.y - s.y, s.speed, dt, 'sleeper');
+      }
+    } else {
+      const bc = tileCenter(targetRoom.bed[0], targetRoom.bed[1]);
+      this.moveEntity(s, bc.x - s.x, bc.y - s.y, s.speed, dt, 'sleeper');
+    }
+  }
+
+  updateAiSleeperEconomy(s, dt) {
+    s.aiThinkCd -= dt;
+    if (s.aiThinkCd > 0) return;
+    s.aiThinkCd = this.aiDifficulty === 'hard' ? 0.55 : 0.95;
+
+    const room = this.getRoom(s.roomId);
+    if (!room || room.doorBroken) return;
+
+    const dc = tileCenter(room.door[0], room.door[1]);
+    const hunterNear = !this.hunter.locked && dist(this.hunter.x, this.hunter.y, dc.x, dc.y) < 5.5 * TILE_SIZE;
+    const doorRatio = room.doorHp / room.doorMaxHp;
+
+    // Emergency repair skill
+    if (doorRatio < 0.65 && s.repairCd <= 0) {
+      this.activateDoorRepair(s, room);
+    }
+
+    // Emergency door upgrade when under attack
+    if (hunterNear && doorRatio < 0.45) {
+      if (this.upgradeDoor(s, room).ok) return;
+    }
+
+    const buildings = Object.values(room.buildings);
+    const turrets = buildings.filter(b => b.type === 'turret');
+    const consoles = buildings.filter(b => b.type === 'console');
+    const repairs = buildings.filter(b => b.type === 'repair');
+    const mines = buildings.filter(b => b.type === 'mine');
+
+    const findEmptyTile = (preferNearDoor = false) => {
+      const candidates = [];
+      for (let y = room.y; y < room.y + room.h; y++) {
+        for (let x = room.x; x < room.x + room.w; x++) {
+          if (x === room.bed[0] && y === room.bed[1]) continue;
+          if (!room.buildings[`${x},${y}`]) {
+            const d = Math.hypot(x - room.door[0], y - room.door[1]);
+            candidates.push({ tx: x, ty: y, d });
+          }
+        }
+      }
+      if (candidates.length === 0) return null;
+      candidates.sort((a, b) => preferNearDoor ? a.d - b.d : b.d - a.d);
+      return candidates[0];
+    };
+
+    // Build turrets if hunter is near or we have fewer than 3
+    const desiredTurrets = hunterNear ? 5 : (room.bedLv >= 4 ? 4 : 2);
+    if (turrets.length < desiredTurrets) {
+      const tile = findEmptyTile(true);
+      if (tile && this.buildAt(s, room, tile.tx, tile.ty, 'turret').ok) return;
+    }
+
+    // Upgrade lowest turret if hunter is attacking
+    if (hunterNear && turrets.length > 0) {
+      turrets.sort((a, b) => a.lv - b.lv);
+      if (this.upgradeBuilding(s, room, turrets[0].tx, turrets[0].ty).ok) return;
+    }
+
+    // Priority: Bed -> Door prerequisite -> Consoles -> Repair Benches -> Mines -> Gadgets -> Turrets
+    const nextBed = BED_LEVELS[room.bedLv + 1];
+    if (nextBed) {
+      if (room.doorLv < nextBed.reqDoor) {
+        if (this.upgradeDoor(s, room).ok) return;
+      } else {
+        if (this.upgradeBed(s, room).ok) return;
+      }
+    }
+
+    if (room.bedLv >= 4 && consoles.length < 2) {
+      const tile = findEmptyTile(false);
+      if (tile && this.buildAt(s, room, tile.tx, tile.ty, 'console').ok) return;
+    }
+    if (consoles.length > 0 && s.gold >= 400) {
+      consoles.sort((a, b) => a.lv - b.lv);
+      if (consoles[0].lv < 3 && this.upgradeBuilding(s, room, consoles[0].tx, consoles[0].ty).ok) return;
+    }
+    if (repairs.length < 3 && s.power >= 64) {
+      const tile = findEmptyTile(false);
+      if (tile && this.buildAt(s, room, tile.tx, tile.ty, 'repair').ok) return;
+    }
+    if (mines.length < 2 && s.power >= 128) {
+      const tile = findEmptyTile(false);
+      if (tile && this.buildAt(s, room, tile.tx, tile.ty, 'mine').ok) return;
+    }
+    if (s.power >= 512) {
+      for (const gId of ['shield', 'talisman', 'fridge', 'atm', 'trap']) {
+        if (!buildings.some(b => b.type === gId)) {
+          const tile = findEmptyTile(false);
+          if (tile && this.buildAt(s, room, tile.tx, tile.ty, gId).ok) return;
+        }
+      }
+    }
+    if (turrets.length > 0) {
+      turrets.sort((a, b) => a.lv - b.lv);
+      this.upgradeBuilding(s, room, turrets[0].tx, turrets[0].ty);
+    }
+  }
+
+  // ---- AI Hunter ----
+  updateAiHunter(dt, moveSpeed) {
+    const h = this.hunter;
+    h.aiThinkCd -= dt;
+
+    // Retreat to nearest edge healing zone if HP < 28%
+    if (h.hp / h.maxHp < 0.28) {
+      h.aiMode = 'heal';
+    } else if (h.aiMode === 'heal' && h.hp / h.maxHp >= 0.90) {
+      h.aiMode = 'hunt';
+      h.aiPath = [];
+    }
+
+    const curTx = Math.floor(h.x / TILE_SIZE);
+    const curTy = Math.floor(h.y / TILE_SIZE);
+
+    if (h.aiMode === 'heal') {
+      let bestSp = HUNTER_SPAWNS[0], bestD = Infinity;
+      for (const sp of HUNTER_SPAWNS) {
+        const sc = tileCenter(sp.tx, sp.ty);
+        const d = dist(h.x, h.y, sc.x, sc.y);
+        if (d < bestD) { bestD = d; bestSp = sp; }
+      }
+      if (h.aiThinkCd <= 0 || h.aiPath.length === 0) {
+        h.aiThinkCd = 0.8;
+        h.aiPath = this.findPath(curTx, curTy, bestSp.tx, bestSp.ty, 'hunter');
+      }
+      this.followPath(h, moveSpeed, dt, 'hunter');
+      return;
+    }
+
+    // Hunt mode: 1) Check for exposed sleepers (outside or broken door)
+    let exposedTarget = null, bestExpD = Infinity;
+    for (const s of this.sleepers) {
+      if (!s.alive) continue;
+      let exposed = (s.state === 'walking');
+      if (s.state === 'sleeping' && s.roomId !== null) {
+        const r = this.getRoom(s.roomId);
+        if (r && (r.doorBroken || !r.doorClosed)) exposed = true;
+      }
+      if (exposed) {
+        const d = dist(h.x, h.y, s.x, s.y);
+        if (d < bestExpD) { bestExpD = d; exposedTarget = s; }
+      }
+    }
+
+    if (exposedTarget) {
+      const gx = Math.floor(exposedTarget.x / TILE_SIZE);
+      const gy = Math.floor(exposedTarget.y / TILE_SIZE);
+      if (h.aiThinkCd <= 0 || h.aiPath.length === 0) {
+        h.aiThinkCd = 0.45;
+        h.aiPath = this.findPath(curTx, curTy, gx, gy, 'hunter');
+      }
+      this.followPath(h, moveSpeed, dt, 'hunter');
+      return;
+    }
+
+    // 2) Pick an occupied room to attack
+    let targetRoom = this.getRoom(h.aiTargetRoomId);
+    h.aiDoorTimer += dt;
+    if (!targetRoom || !targetRoom.ownerId || !this.getSleeper(targetRoom.ownerId)?.alive || h.aiDoorTimer > 18) {
+      const occupied = this.rooms.filter(r => r.ownerId && this.getSleeper(r.ownerId)?.alive && !r.doorBroken);
+      if (occupied.length > 0) {
+        // Score rooms: prefer closer & fewer turrets
+        occupied.sort((a, b) => {
+          const ta = Object.values(a.buildings).filter(x => x.type === 'turret').length;
+          const tb = Object.values(b.buildings).filter(x => x.type === 'turret').length;
+          const da = dist(h.x, h.y, a.door[0] * TILE_SIZE, a.door[1] * TILE_SIZE);
+          const db = dist(h.x, h.y, b.door[0] * TILE_SIZE, b.door[1] * TILE_SIZE);
+          return (ta * 160 + da) - (tb * 160 + db);
+        });
+        targetRoom = occupied[0];
+        h.aiTargetRoomId = targetRoom.id;
+        h.aiDoorTimer = 0;
+        h.aiPath = [];
+      }
+    }
+
+    if (!targetRoom) return;
+    const outside = isDoorOutsideTile(targetRoom);
+    const outCenter = tileCenter(outside.tx, outside.ty);
+    const distToDoor = dist(h.x, h.y, outCenter.x, outCenter.y);
+
+    if (distToDoor > 18) {
+      if (h.aiThinkCd <= 0 || h.aiPath.length === 0) {
+        h.aiThinkCd = 0.7;
+        h.aiPath = this.findPath(curTx, curTy, outside.tx, outside.ty, 'hunter');
+      }
+      this.followPath(h, moveSpeed, dt, 'hunter');
+    } else {
+      // At door: cast skills tactically!
+      const turretsInRoom = Object.values(targetRoom.buildings).filter(b => b.type === 'turret').length;
+      if (h.frenzyCd <= 0 && targetRoom.doorHp > h.atk * 2) {
+        this.castHunterSkill('frenzy');
+      }
+      if (h.shockCd <= 0 && turretsInRoom >= 2) {
+        this.castHunterSkill('shock');
+      }
+    }
+  }
+
+  followPath(ent, speed, dt, entityType) {
+    if (ent.aiPath.length > 0) {
+      const next = ent.aiPath[0];
+      const nc = tileCenter(next.tx, next.ty);
+      if (dist(ent.x, ent.y, nc.x, nc.y) < 12) {
+        ent.aiPath.shift();
+      } else {
+        this.moveEntity(ent, nc.x - ent.x, nc.y - ent.y, speed, dt, entityType);
+      }
+    }
+  }
+
+  // Compact state snapshot for rendering & WebSocket broadcast
+  getSnapshot() {
+    const out = {
+      elapsed: Math.round(this.elapsed * 10) / 10,
+      prepTimer: Math.max(0, Math.round(this.prepTimer * 10) / 10),
+      phase: this.phase,
+      winner: this.winner,
+      winReason: this.winReason,
+      sleepers: this.sleepers.map(s => ({
+        id: s.id,
+        name: s.name,
+        isAI: s.isAI,
+        alive: s.alive,
+        state: s.state,
+        roomId: s.roomId,
+        x: Math.round(s.x),
+        y: Math.round(s.y),
+        facing: Math.round(s.facing * 100) / 100,
+        gold: Math.floor(s.gold),
+        power: Math.floor(s.power),
+        repairCd: Math.round(s.repairCd * 10) / 10,
+      })),
+      hunter: {
+        id: this.hunter.id,
+        name: this.hunter.name,
+        isAI: this.hunter.isAI,
+        spawnIdx: this.hunter.spawnIdx,
+        alive: this.hunter.alive,
+        locked: this.hunter.locked,
+        x: Math.round(this.hunter.x),
+        y: Math.round(this.hunter.y),
+        facing: Math.round(this.hunter.facing * 100) / 100,
+        lv: this.hunter.lv,
+        xp: Math.floor(this.hunter.xp),
+        xpNext: this.hunter.xpNext,
+        hp: Math.ceil(this.hunter.hp),
+        maxHp: this.hunter.maxHp,
+        atk: this.hunter.atk,
+        frenzyTimer: Math.round(this.hunter.frenzyTimer * 10) / 10,
+        frenzyCd: Math.round(this.hunter.frenzyCd * 10) / 10,
+        shockCd: Math.round(this.hunter.shockCd * 10) / 10,
+        stunTimer: Math.round(this.hunter.stunTimer * 10) / 10,
+        rootTimer: Math.round(this.hunter.rootTimer * 10) / 10,
+        healing: this.hunter.healing,
+        kills: this.hunter.kills,
+      },
+      rooms: this.rooms.map(r => ({
+        id: r.id,
+        ownerId: r.ownerId,
+        doorClosed: r.doorClosed,
+        doorBroken: r.doorBroken,
+        doorLv: r.doorLv,
+        doorHp: Math.ceil(r.doorHp),
+        doorMaxHp: r.doorMaxHp,
+        bedLv: r.bedLv,
+        shieldTimer: Math.round(r.shieldTimer * 10) / 10,
+        repairBurstTimer: Math.round(r.repairBurstTimer * 10) / 10,
+        buildings: Object.values(r.buildings).map(b => ({
+          id: b.id,
+          type: b.type,
+          lv: b.lv,
+          tx: b.tx,
+          ty: b.ty,
+          angle: Math.round(b.angle * 100) / 100,
+          stunTimer: Math.round(b.stunTimer * 10) / 10,
+        })),
+      })),
+      projectiles: this.projectiles.map(p => ({
+        id: p.id,
+        x: Math.round(p.x),
+        y: Math.round(p.y),
+        lv: p.lv,
+      })),
+      events: this.events.slice(-12),
+    };
+    return out;
+  }
+}

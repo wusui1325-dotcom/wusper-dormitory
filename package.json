@@ -1,0 +1,8 @@
+{
+  "name": "wusper-dormitory",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "2D Top-Down Haunted Dorm web game with 2-player online matchmaking (Cloudflare Workers + Durable Objects) and Bot Training.",
+  "license": "MIT"
+}
