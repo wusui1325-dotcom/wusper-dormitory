@@ -1,7 +1,7 @@
 import {
   TILE_SIZE, ROOM_DEFS,
   BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
-  GADGET_DEFS, HUNTER_DROP_DEFS, MYSTERY_BOX_COST,
+  GADGET_DEFS, MYSTERY_BOX_COST,
   getBuildingSpriteKey, getHunterTitle,
 } from './constants.js';
 import { GameEngine } from './engine.js';
@@ -13,6 +13,7 @@ const $ = (id) => document.getElementById(id);
 const screens = {
   nickname: $('screen-nickname'),
   lobby: $('screen-lobby'),
+  pool: $('screen-pool'),
   training: $('screen-training'),
   game: $('screen-game'),
 };
@@ -34,8 +35,7 @@ if (!playerId) {
 // App state
 let matchWs = null;
 let roomWs = null;
-let matchTimerInt = null;
-let matchWaitSec = 0;
+let myPoolReady = false;
 
 let trainingRole = 'sleeper';
 let trainingDiff = 'normal';
@@ -51,10 +51,13 @@ let resultShown = false;
 
 const renderer = new GameRenderer($('game-canvas'));
 
-// Input state
+// Input state (Keyboard + Floating-Fixed Virtual Joystick)
 const keys = new Set();
+const joyMove = { dx: 0, dy: 0 };
 let lastSentMove = { dx: 0, dy: 0 };
+
 let isDragging = false;
+let dragPointerId = null;
 let dragMoved = false;
 let dragStart = { x: 0, y: 0, camX: 0, camY: 0 };
 let toastTimer = null;
@@ -90,6 +93,7 @@ $('nickname-form').addEventListener('submit', (e) => {
     $('nickname-input').focus();
     return;
   }
+  sound.playUiClick();
   nickname = val.slice(0, 16);
   localStorage.setItem('wusper_dor_nick', nickname);
   enterLobby();
@@ -97,100 +101,184 @@ $('nickname-form').addEventListener('submit', (e) => {
 
 function enterLobby() {
   stopActiveGame();
-  cancelMatchmaking();
+  leaveMatchPool(false);
   $('lobby-nickname').textContent = nickname;
   showScreen('lobby');
 }
 
 $('btn-edit-name').addEventListener('click', () => {
-  cancelMatchmaking();
+  sound.playUiClick();
+  leaveMatchPool(false);
   $('nickname-input').value = nickname;
   showScreen('nickname');
   setTimeout(() => $('nickname-input').focus(), 40);
 });
 
-// ---- Screen 2: Online Matchmaking ----
-$('btn-match-start').addEventListener('click', startMatchmaking);
-$('btn-match-cancel').addEventListener('click', cancelMatchmaking);
+// ---- Screen 2 -> Screen 2B: 7-Player Match Pool & Ready System ----
+$('btn-enter-pool').addEventListener('click', () => {
+  sound.playUiClick();
+  enterMatchPool();
+});
 
-function startMatchmaking() {
-  cancelMatchmaking();
-  $('btn-match-start').classList.add('hidden');
-  $('btn-match-cancel').classList.remove('hidden');
-  $('match-status-box').classList.remove('hidden');
-  $('match-status-title').textContent = '正在連線配對伺服器...';
-  $('match-status-sub').textContent = '已等待 0 秒';
+$('btn-pool-leave').addEventListener('click', () => {
+  sound.playUiClick();
+  leaveMatchPool(true);
+});
 
-  matchWaitSec = 0;
-  matchTimerInt = setInterval(() => {
-    matchWaitSec++;
-    const sub = $('match-status-sub');
-    if (sub && !sub.dataset.matched) {
-      sub.textContent = `已等待 ${matchWaitSec} 秒 · 需 2 名玩家開局`;
-    }
-  }, 1000);
+$('btn-pool-ready').addEventListener('click', () => {
+  if (!matchWs || matchWs.readyState !== 1) return;
+  const nextReady = !myPoolReady;
+  sound.playReady(nextReady);
+  matchWs.send(JSON.stringify({ type: 'setReady', ready: nextReady }));
+});
+
+function enterMatchPool() {
+  leaveMatchPool(false);
+  myPoolReady = false;
+  showScreen('pool');
+  $('pool-badge').textContent = '0 / 7';
+  $('pool-status-text').textContent = '正在連線至 7 人匹配準備室...';
+  $('pool-ready-summary').textContent = '已準備 0 / 0';
+  updateReadyButton(false, true);
+  renderPoolSeats(Array(7).fill(null));
 
   const url = `${wsOrigin()}/ws/matchmaking?name=${encodeURIComponent(nickname)}&pid=${encodeURIComponent(playerId)}`;
   matchWs = new WebSocket(url);
 
   matchWs.addEventListener('open', () => {
-    $('match-status-title').textContent = '正在搜尋對手...';
+    $('pool-status-text').textContent = '已進入匹配準備室，點擊下方「準備」即可等待開局';
   });
 
   matchWs.addEventListener('message', (ev) => {
     try {
       const msg = JSON.parse(ev.data);
-      if (msg.type === 'queue') {
-        $('match-status-title').textContent = `正在搜尋對手（目前排隊 ${msg.count} / 2）`;
+      if (msg.type === 'poolState') {
+        const mySlot = msg.slots.find(s => s && s.id === playerId);
+        myPoolReady = !!(mySlot && mySlot.ready);
+        $('pool-badge').textContent = `${msg.poolId || '房間'} · ${msg.seatedCount} / ${msg.maxSlots}`;
+        $('pool-ready-summary').textContent = `已準備 ${msg.readyCount} / ${msg.seatedCount}`;
+        if (msg.seatedCount < 2) {
+          $('pool-status-text').textContent = myPoolReady
+            ? '已準備，等待其他玩家加入（至少 2 人且全員準備即刻開局）'
+            : '等待更多玩家加入中（預設未準備，可先點擊準備）';
+        } else if (msg.readyCount < msg.seatedCount) {
+          $('pool-status-text').textContent = '尚有玩家未準備，全員準備後立即開局';
+        } else {
+          $('pool-status-text').textContent = '全員準備完成，正在分配陣營並啟動宿舍...';
+        }
+        updateReadyButton(myPoolReady, false);
+        renderPoolSeats(msg.slots);
       } else if (msg.type === 'matched') {
-        $('match-status-sub').dataset.matched = '1';
         const roleTxt = msg.role === 'hunter' ? '獵夢者' : '躺平者';
-        $('match-status-title').textContent = `配對成功！對手：${msg.opponentName}`;
-        $('match-status-sub').textContent = `隨機身分：${roleTxt}，正在進入宿舍...`;
+        $('pool-status-text').textContent = `全員就緒！你的隨機身分：${roleTxt}，正在進入宿舍...`;
+        updateReadyButton(true, true);
+        const wsToClose = matchWs;
+        matchWs = null;
+        if (wsToClose) {
+          try { wsToClose.close(); } catch {}
+        }
         setTimeout(() => {
-          cancelMatchmaking();
           startOnlineRoom(msg.roomId, msg.role);
-        }, 900);
+        }, 550);
       }
     } catch {}
   });
 
   matchWs.addEventListener('error', () => {
-    $('match-status-title').textContent = '連線失敗，請稍後重試或先使用人機訓練';
+    $('pool-status-text').textContent = '連線失敗，請退出重試或先使用人機訓練';
+    updateReadyButton(false, true);
   });
 
   matchWs.addEventListener('close', () => {
-    if (!$('btn-match-cancel').classList.contains('hidden')) {
-      clearInterval(matchTimerInt);
+    if (!screens.pool.classList.contains('hidden') && matchWs) {
+      $('pool-status-text').textContent = '與匹配伺服器連線中斷，請退出後重新進入';
+      updateReadyButton(false, true);
     }
   });
 }
 
-function cancelMatchmaking() {
-  clearInterval(matchTimerInt);
-  matchTimerInt = null;
+function leaveMatchPool(goLobby = true) {
   if (matchWs) {
-    try { matchWs.close(); } catch {}
+    const ws = matchWs;
     matchWs = null;
+    try { ws.close(); } catch {}
   }
-  $('btn-match-start').classList.remove('hidden');
-  $('btn-match-cancel').classList.add('hidden');
-  $('match-status-box').classList.add('hidden');
-  delete $('match-status-sub').dataset.matched;
+  myPoolReady = false;
+  if (goLobby) {
+    $('lobby-nickname').textContent = nickname;
+    showScreen('lobby');
+  }
+}
+
+function updateReadyButton(isReady, disabled) {
+  const btn = $('btn-pool-ready');
+  btn.disabled = disabled;
+  if (isReady) {
+    btn.textContent = '取消準備';
+    btn.classList.remove('btn-primary');
+    btn.classList.add('btn-danger');
+  } else {
+    btn.textContent = '準備';
+    btn.classList.remove('btn-danger');
+    btn.classList.add('btn-primary');
+  }
+}
+
+function renderPoolSeats(slots) {
+  const grid = $('pool-seats');
+  grid.innerHTML = '';
+  for (let i = 0; i < 7; i++) {
+    const s = slots[i];
+    const card = document.createElement('div');
+    const isMe = s && s.id === playerId;
+    card.className = 'seat-card'
+      + (!s ? ' empty' : '')
+      + (isMe ? ' is-me' : '')
+      + (s && s.ready ? ' is-ready' : '');
+    const seatNo = String(i + 1).padStart(2, '0');
+    if (s) {
+      card.innerHTML = `
+        <div class="seat-top">
+          <span>席位 ${seatNo}</span>
+          ${isMe ? '<span class="seat-self-tag">你</span>' : ''}
+        </div>
+        <div class="seat-name">${escapeHtml(s.name)}</div>
+        <div class="seat-state ${s.ready ? 'ready' : 'unready'}">${s.ready ? '已準備' : '未準備'}</div>
+      `;
+    } else {
+      card.innerHTML = `
+        <div class="seat-top"><span>席位 ${seatNo}</span></div>
+        <div class="seat-name">等待玩家加入...</div>
+        <div class="seat-state vacant">空位</div>
+      `;
+    }
+    grid.appendChild(card);
+  }
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 // ---- Screen 3: Bot Training Room ----
 $('btn-open-training').addEventListener('click', () => {
-  cancelMatchmaking();
+  sound.playUiClick();
+  leaveMatchPool(false);
   showScreen('training');
 });
 
 $('btn-training-back').addEventListener('click', () => {
+  sound.playUiClick();
   showScreen('lobby');
 });
 
 document.querySelectorAll('.role-card').forEach((card) => {
   card.addEventListener('click', () => {
+    sound.playUiClick();
     document.querySelectorAll('.role-card').forEach(c => c.classList.remove('selected'));
     card.classList.add('selected');
     trainingRole = card.dataset.role;
@@ -199,6 +287,7 @@ document.querySelectorAll('.role-card').forEach((card) => {
 
 document.querySelectorAll('.seg-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
+    sound.playUiClick();
     document.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     trainingDiff = btn.dataset.diff;
@@ -206,6 +295,7 @@ document.querySelectorAll('.seg-btn').forEach((btn) => {
 });
 
 $('btn-training-start').addEventListener('click', () => {
+  sound.playUiClick();
   startTrainingMatch(trainingRole, trainingDiff);
 });
 
@@ -247,6 +337,7 @@ function startOnlineRoom(roomId, role) {
       if (msg.type === 'init') {
         myRole = msg.role;
         lastState = msg.state;
+        renderer.resetSmooth();
         updateRoleBadge();
         centerCameraOnMe();
       } else if (msg.type === 'state') {
@@ -270,9 +361,12 @@ function enterGameScreen() {
   $('overlay-result').classList.add('hidden');
   $('combat-feed').innerHTML = '';
   closeTileModal();
+  resetJoystick();
+  renderer.resetSmooth();
   renderer.selectedTile = null;
   renderer.cam.lockedToPlayer = true;
-  renderer.cam.zoom = 1.0;
+  // Slightly wider default zoom on phones for better spatial awareness
+  renderer.cam.zoom = window.innerWidth < 768 ? 0.82 : (window.innerWidth <= 1024 ? 0.92 : 1.0);
   updateRoleBadge();
   centerCameraOnMe();
 
@@ -312,6 +406,7 @@ function stopActiveGame() {
   lastState = null;
   activeMode = null;
   keys.clear();
+  resetJoystick();
   closeTileModal();
 }
 
@@ -324,12 +419,13 @@ function sendCmd(cmd) {
   }
 }
 
-// ---- Main Render & Loop ----
+// ---- Main 120fps Render & Simulation Loop ----
 function gameLoop(ts) {
-  const dt = Math.min(0.05, (ts - lastFrameTs) / 1000);
+  const rawDt = (ts - lastFrameTs) / 1000;
+  const dt = Math.min(0.05, Math.max(0.001, rawDt));
   lastFrameTs = ts;
 
-  updateKeyboardMove();
+  updateMovementInput();
 
   if (activeMode === 'training' && localEngine) {
     localEngine.step(dt);
@@ -350,14 +446,22 @@ function gameLoop(ts) {
   rafId = requestAnimationFrame(gameLoop);
 }
 
-function updateKeyboardMove() {
+function updateMovementInput() {
   let dx = 0, dy = 0;
   if (keys.has('KeyW') || keys.has('ArrowUp')) dy -= 1;
   if (keys.has('KeyS') || keys.has('ArrowDown')) dy += 1;
   if (keys.has('KeyA') || keys.has('ArrowLeft')) dx -= 1;
   if (keys.has('KeyD') || keys.has('ArrowRight')) dx += 1;
 
-  if (dx !== lastSentMove.dx || dy !== lastSentMove.dy) {
+  if (dx === 0 && dy === 0 && (joyMove.dx !== 0 || joyMove.dy !== 0)) {
+    dx = joyMove.dx;
+    dy = joyMove.dy;
+  }
+
+  const stopping = (dx === 0 && dy === 0) && (lastSentMove.dx !== 0 || lastSentMove.dy !== 0);
+  const movedEnough = Math.hypot(dx - lastSentMove.dx, dy - lastSentMove.dy) > 0.04;
+
+  if (stopping || movedEnough) {
     lastSentMove = { dx, dy };
     sendCmd({ type: 'move', dx, dy });
     if (dx !== 0 || dy !== 0) {
@@ -366,7 +470,88 @@ function updateKeyboardMove() {
   }
 }
 
-// ---- Events & SFX ----
+// ---- Floating-Fixed Virtual Joystick (隨動固定搖桿) ----
+const joyZone = $('joystick-zone');
+const joyBase = $('joystick-base');
+const joyKnob = $('joystick-knob');
+let joyPointerId = null;
+let joyOrigin = { x: 0, y: 0 };
+const JOY_MAX_RADIUS = 42;
+
+function resetJoystick() {
+  joyPointerId = null;
+  joyMove.dx = 0;
+  joyMove.dy = 0;
+  joyBase.classList.remove('active');
+  joyBase.style.left = '';
+  joyBase.style.top = '';
+  joyBase.style.bottom = '';
+  joyKnob.style.transform = 'translate(0px, 0px)';
+}
+
+joyZone.addEventListener('pointerdown', (e) => {
+  if (!activeMode || joyPointerId !== null) return;
+  e.preventDefault();
+  e.stopPropagation();
+  joyPointerId = e.pointerId;
+  joyZone.setPointerCapture(e.pointerId);
+
+  const rect = joyZone.getBoundingClientRect();
+  const baseW = joyBase.offsetWidth || 112;
+  const half = baseW / 2;
+
+  // Dynamically relocate joystick base to the touch-down point within the movement zone
+  const localX = Math.max(half, Math.min(rect.width - half, e.clientX - rect.left));
+  const localY = Math.max(half, Math.min(rect.height - half, e.clientY - rect.top));
+  joyBase.style.left = `${localX - half}px`;
+  joyBase.style.top = `${localY - half}px`;
+  joyBase.style.bottom = 'auto';
+  joyBase.classList.add('active');
+
+  joyOrigin.x = rect.left + localX;
+  joyOrigin.y = rect.top + localY;
+  updateJoystickDrag(e.clientX, e.clientY);
+});
+
+joyZone.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== joyPointerId) return;
+  e.preventDefault();
+  e.stopPropagation();
+  updateJoystickDrag(e.clientX, e.clientY);
+});
+
+function endJoystick(e) {
+  if (e.pointerId !== joyPointerId) return;
+  e.preventDefault();
+  e.stopPropagation();
+  try { joyZone.releasePointerCapture(e.pointerId); } catch {}
+  resetJoystick();
+}
+
+joyZone.addEventListener('pointerup', endJoystick);
+joyZone.addEventListener('pointercancel', endJoystick);
+
+function updateJoystickDrag(cx, cy) {
+  const rawDx = cx - joyOrigin.x;
+  const rawDy = cy - joyOrigin.y;
+  const dist = Math.hypot(rawDx, rawDy);
+  const clamped = Math.min(JOY_MAX_RADIUS, dist);
+  const nx = dist > 0.01 ? (rawDx / dist) : 0;
+  const ny = dist > 0.01 ? (rawDy / dist) : 0;
+
+  joyKnob.style.transform = `translate(${(nx * clamped).toFixed(1)}px, ${(ny * clamped).toFixed(1)}px)`;
+
+  if (dist < 7) {
+    joyMove.dx = 0;
+    joyMove.dy = 0;
+  } else {
+    const strength = Math.min(1, dist / JOY_MAX_RADIUS);
+    joyMove.dx = Math.round(nx * strength * 100) / 100;
+    joyMove.dy = Math.round(ny * strength * 100) / 100;
+  }
+}
+
+// ---- Events & Multi-Layered SFX ----
 function processEvents(events) {
   if (!events) return;
   for (const ev of events) {
@@ -382,6 +567,7 @@ function processEvents(events) {
         pushFeed(`已進入 ${ev.roomName} 並上鎖房門，開始賺取金幣${extra}`);
         if (extra) showToast(`入住成功${extra}`);
         renderer.cam.lockedToPlayer = false;
+        resetJoystick();
       }
     } else if (ev.type === 'huntStart') {
       sound.playHuntStart();
@@ -394,7 +580,7 @@ function processEvents(events) {
       } else {
         renderer.addFloater(px, py - 10, '免疫', '#d4af64');
       }
-      if (Math.hypot(px - renderer.cam.x, py - renderer.cam.y) < 520) {
+      if (Math.hypot(px - renderer.cam.x, py - renderer.cam.y) < 560) {
         sound.playDoorHit();
       }
     } else if (ev.type === 'doorBreak') {
@@ -408,22 +594,27 @@ function processEvents(events) {
       renderer.addFloater(ev.x, ev.y - 16, `淘汰 +${ev.xpGained || 150} XP`, '#d85b5b');
       if (ev.sleeperId === playerId) {
         closeTileModal();
+        resetJoystick();
         renderer.cam.lockedToPlayer = false;
       }
     } else if (ev.type === 'minionSpawn') {
-      sound.playHunterSkill();
-      pushFeed(`${ev.name} 化為倀鬼現身走廊，協助獵夢者攻門！`, true);
-      renderer.addFloater(ev.x, ev.y - 18, '倀鬼甦醒', '#d9a0b8');
+      sound.playMinionSpawn();
+      pushFeed(`${ev.name} (Lv.${ev.lv || 1}) 現身走廊，協助獵夢者攻門！`, true);
+      renderer.addFloater(ev.x, ev.y - 18, `倀鬼甦醒 Lv.${ev.lv || 1}`, '#d9a0b8');
       renderer.addShockwave(ev.x, ev.y, 70, 'rgba(156, 70, 104, 0.78)');
+    } else if (ev.type === 'minionLevelUp') {
+      sound.playMinionSpawn();
+      pushFeed(`${ev.name} 獨立升級至 Lv.${ev.lv}！`);
+      renderer.addFloater(ev.x, ev.y - 20, `倀鬼 Lv.${ev.lv}`, '#e3b0c4');
     } else if (ev.type === 'minionBanished') {
-      pushFeed(`${ev.name} 已被炮台擊退（22 秒後重生）`);
+      pushFeed(`${ev.name} 已被炮台擊退（22 秒後保留等級重生）`);
       renderer.addFloater(ev.x, ev.y - 16, '擊退倀鬼', '#d4af64');
     } else if (ev.type === 'relicSmash') {
       sound.playDoorHit();
       pushFeed(`獵夢者砸毀空房遺留設施，獲得 +${ev.xp} XP`);
       renderer.addFloater(ev.x, ev.y - 16, `+${ev.xp} XP`, '#e8c488');
     } else if (ev.type === 'mysteryResult') {
-      sound.playUpgrade();
+      sound.playMysteryRoll();
       pushFeed(`神秘魔盒：${ev.text}`);
       renderer.addFloater(ev.x, ev.y - 20, ev.text, '#ebd299');
       if (ev.sleeperId === playerId) showToast(`魔盒開啟：${ev.text}`);
@@ -484,7 +675,7 @@ function updateHud(state) {
   const aliveCount = state.sleepers.filter(s => s.alive).length;
   const minionCount = state.minions ? state.minions.length : 0;
   const minionSuffix = minionCount > 0 ? ` · 倀鬼 ${minionCount}` : '';
-  $('hud-alive-count').textContent = `存活躺平者 ${aliveCount} / ${state.sleepers.length}${minionSuffix} · ${formatTime(state.elapsed)}`;
+  $('hud-alive-count').textContent = `存活 ${aliveCount}/${state.sleepers.length}${minionSuffix} · ${formatTime(state.elapsed)}`;
 
   const banner = $('hud-phase-banner');
   if (state.phase === 'prep') {
@@ -497,6 +688,8 @@ function updateHud(state) {
     banner.textContent = state.winner === 'hunter' ? '獵夢者勝利' : '躺平者勝利';
   }
 
+  const hudBottom = document.querySelector('.hud-bottom');
+
   if (myRole === 'hunter') {
     const h = state.hunter;
     $('hud-hlv').textContent = h.lv;
@@ -507,6 +700,10 @@ function updateHud(state) {
     $('hud-walk-hint').classList.add('hidden');
     $('hud-sleeper-bar').classList.add('hidden');
     $('hud-hunter-bar').classList.remove('hidden');
+
+    const showJoy = h.alive && state.phase !== 'ended';
+    joyZone.classList.toggle('hidden', !showJoy);
+    hudBottom.classList.toggle('centered', !showJoy);
 
     const btnF = $('act-skill-frenzy');
     const btnS = $('act-skill-shock');
@@ -535,15 +732,18 @@ function updateHud(state) {
 
     $('hud-hunter-bar').classList.add('hidden');
     const hintEl = $('hud-walk-hint');
+    const showJoy = me.alive && me.state === 'walking' && state.phase !== 'ended';
+    joyZone.classList.toggle('hidden', !showJoy);
+    hudBottom.classList.toggle('centered', !showJoy);
+
     if (me.state === 'walking' && me.alive) {
-      hintEl.textContent = '使用 WASD / 方向鍵或點擊走廊移動，進入任意房間靠近床鋪自動上床並關門';
+      hintEl.textContent = '使用左下搖桿或 WASD 移動，進房靠近床鋪自動上床關門';
       hintEl.classList.remove('hidden');
       $('hud-sleeper-bar').classList.add('hidden');
     } else if (me.state === 'sleeping' && myRoom && me.alive) {
       hintEl.classList.add('hidden');
       $('hud-sleeper-bar').classList.remove('hidden');
 
-      // Bed quick button
       const nextBed = BED_LEVELS[myRoom.bedLv + 1];
       $('lbl-bed-lv').textContent = `Lv.${myRoom.bedLv}`;
       if (nextBed) {
@@ -557,7 +757,6 @@ function updateHud(state) {
         $('lbl-bed-cost').textContent = '已滿級';
       }
 
-      // Door quick button
       const nextDoor = DOOR_LEVELS[myRoom.doorLv + 1];
       $('lbl-door-lv').textContent = `Lv.${myRoom.doorLv}`;
       if (myRoom.doorBroken) {
@@ -573,7 +772,6 @@ function updateHud(state) {
         $('lbl-door-cost').textContent = '已滿級';
       }
 
-      // Repair skill
       $('act-repair-door').disabled = myRoom.doorBroken || me.repairCd > 0;
       $('lbl-repair-cd').textContent = me.repairCd > 0 ? `冷卻 ${Math.ceil(me.repairCd)}s` : '就緒（4秒回35%）';
     } else if (!me.alive) {
@@ -593,7 +791,10 @@ function closeTileModal() {
   renderer.selectedTile = null;
 }
 
-$('tile-modal-close').addEventListener('click', closeTileModal);
+$('tile-modal-close').addEventListener('click', () => {
+  sound.playUiClick();
+  closeTileModal();
+});
 
 function openBuildModal(tx, ty) {
   if (!lastState || myRole !== 'sleeper') return;
@@ -603,23 +804,21 @@ function openBuildModal(tx, ty) {
   const def = ROOM_DEFS[room.id];
   if (!room || !def) return;
 
-  // Clicked own door -> upgrade door directly
   if (tx === def.door[0] && ty === def.door[1]) {
     sendCmd({ type: 'upgradeDoor' });
     return;
   }
-  // Clicked own bed -> upgrade bed directly
   if (tx === def.bed[0] && ty === def.bed[1]) {
     sendCmd({ type: 'upgradeBed' });
     return;
   }
 
-  // Must be inside own room interior
   if (tx < def.x || tx >= def.x + def.w || ty < def.y || ty >= def.y + def.h) {
     closeTileModal();
     return;
   }
 
+  sound.playUiClick();
   renderer.selectedTile = { tx, ty };
   const existing = room.buildings.find(b => b.tx === tx && b.ty === ty);
   const modal = $('tile-modal');
@@ -838,6 +1037,7 @@ function renderUpgradePanel(container, b, me, room) {
 
 // ---- Result Overlay ----
 function showResultOverlay(state) {
+  resetJoystick();
   const iWon = (myRole === 'hunter' && state.winner === 'hunter') ||
                (myRole === 'sleeper' && state.winner === 'sleepers');
   $('result-tag').textContent = state.winner === 'hunter' ? '獵夢者陣營勝出' : '躺平者陣營勝出';
@@ -855,13 +1055,17 @@ function showResultOverlay(state) {
   $('overlay-result').classList.remove('hidden');
 }
 
-$('btn-result-lobby').addEventListener('click', enterLobby);
+$('btn-result-lobby').addEventListener('click', () => {
+  sound.playUiClick();
+  enterLobby();
+});
 $('btn-result-again').addEventListener('click', () => {
+  sound.playUiClick();
   if (activeMode === 'training') {
     startTrainingMatch(trainingRole, trainingDiff);
   } else {
-    enterLobby();
-    startMatchmaking();
+    stopActiveGame();
+    enterMatchPool();
   }
 });
 
@@ -872,12 +1076,26 @@ $('act-repair-door').addEventListener('click', () => sendCmd({ type: 'repairDoor
 $('act-skill-frenzy').addEventListener('click', () => sendCmd({ type: 'hunterSkill', skill: 'frenzy' }));
 $('act-skill-shock').addEventListener('click', () => sendCmd({ type: 'hunterSkill', skill: 'shock' }));
 
+$('btn-zoom-in').addEventListener('click', () => {
+  sound.playUiClick();
+  renderer.cam.zoom = Math.min(1.65, renderer.cam.zoom * 1.15);
+});
+$('btn-zoom-out').addEventListener('click', () => {
+  sound.playUiClick();
+  renderer.cam.zoom = Math.max(0.55, renderer.cam.zoom * 0.87);
+});
 $('btn-mute').addEventListener('click', () => {
   const muted = sound.toggleMute();
   $('btn-mute').textContent = muted ? '音效: 關' : '音效: 開';
 });
-$('btn-center-cam').addEventListener('click', centerCameraOnMe);
-$('btn-leave-game').addEventListener('click', enterLobby);
+$('btn-center-cam').addEventListener('click', () => {
+  sound.playUiClick();
+  centerCameraOnMe();
+});
+$('btn-leave-game').addEventListener('click', () => {
+  sound.playUiClick();
+  enterLobby();
+});
 
 // ---- Keyboard & Canvas Pointer Events ----
 window.addEventListener('keydown', (e) => {
@@ -904,14 +1122,16 @@ window.addEventListener('keyup', (e) => {
 
 const canvas = $('game-canvas');
 canvas.addEventListener('pointerdown', (e) => {
-  if (!activeMode) return;
+  if (!activeMode || e.pointerId === joyPointerId) return;
+  if (dragPointerId !== null) return;
   isDragging = true;
+  dragPointerId = e.pointerId;
   dragMoved = false;
   dragStart = { x: e.clientX, y: e.clientY, camX: renderer.cam.x, camY: renderer.cam.y };
 });
 
 window.addEventListener('pointermove', (e) => {
-  if (!isDragging || !activeMode) return;
+  if (!isDragging || e.pointerId !== dragPointerId || !activeMode) return;
   const dx = e.clientX - dragStart.x;
   const dy = e.clientY - dragStart.y;
   if (Math.hypot(dx, dy) > 8) {
@@ -923,8 +1143,9 @@ window.addEventListener('pointermove', (e) => {
 });
 
 window.addEventListener('pointerup', (e) => {
-  if (!isDragging) return;
+  if (!isDragging || e.pointerId !== dragPointerId) return;
   isDragging = false;
+  dragPointerId = null;
   if (!activeMode || dragMoved || !lastState) return;
 
   const rect = canvas.getBoundingClientRect();
@@ -934,20 +1155,19 @@ window.addEventListener('pointerup', (e) => {
   const tx = Math.floor(world.x / TILE_SIZE);
   const ty = Math.floor(world.y / TILE_SIZE);
 
-  if (myRole === 'hunter') {
-    renderer.cam.lockedToPlayer = true;
-    sendCmd({ type: 'moveTo', x: world.x, y: world.y });
-    return;
+  // On desktop/pointer, tapping own room tiles builds/upgrades when sleeping
+  if (myRole === 'sleeper') {
+    const me = lastState.sleepers.find(s => s.id === playerId);
+    if (me && me.alive && me.state === 'sleeping') {
+      openBuildModal(tx, ty);
+    }
   }
+});
 
-  const me = lastState.sleepers.find(s => s.id === playerId);
-  if (!me || !me.alive) return;
-
-  if (me.state === 'walking') {
-    renderer.cam.lockedToPlayer = true;
-    sendCmd({ type: 'moveTo', x: world.x, y: world.y });
-  } else if (me.state === 'sleeping') {
-    openBuildModal(tx, ty);
+window.addEventListener('pointercancel', (e) => {
+  if (e.pointerId === dragPointerId) {
+    isDragging = false;
+    dragPointerId = null;
   }
 });
 

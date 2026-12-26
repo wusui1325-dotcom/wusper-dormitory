@@ -4,7 +4,7 @@ import {
   T_HALL, T_WALL, T_ROOM, T_DOOR, T_BED, T_HEAL,
   ROOM_DEFS, HUNTER_SPAWNS, SLEEPER_SPAWNS, DROP_SPAWN_TILES, AI_NAMES,
   BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
-  GADGET_DEFS, HUNTER_DROP_DEFS, HUNTER_LEVELS,
+  GADGET_DEFS, HUNTER_DROP_DEFS, HUNTER_LEVELS, MINION_LEVELS, MINION_XP_DOOR_HIT, MINION_XP_DOOR_BREAK,
   HUNTER_XP_DOOR_HIT, HUNTER_XP_KILL, HUNTER_XP_BUILDING_DESTROY, HUNTER_XP_RELIC_SMASH,
   HUNTER_DROP_INTERVAL, HUNTER_DROP_TTL, HUNTER_DROP_MAX,
   MYSTERY_BOX_COST, MYSTERY_BOX_CD,
@@ -760,23 +760,27 @@ export class GameEngine {
       pm.timer -= dt;
       if (pm.timer <= 0) {
         this.pendingMinions.splice(i, 1);
-        const maxHp = Math.max(120, Math.floor(this.hunter.maxHp * 0.30));
+        const mLv = clamp(pm.lv || 1, 1, MINION_LEVELS.length - 1);
+        const mSpec = MINION_LEVELS[mLv];
         this.minions.push({
           id: this.nextMinionId++,
           name: `${pm.name}·倀鬼`,
+          lv: mLv,
+          xp: pm.xp || 0,
+          xpNext: mSpec.xpNext,
           x: pm.x,
           y: pm.y,
           facing: Math.PI / 2,
-          hp: maxHp,
-          maxHp,
-          atk: Math.max(8, Math.floor(this.hunter.atk * 0.35)),
-          speed: 138,
+          hp: mSpec.maxHp,
+          maxHp: mSpec.maxHp,
+          atk: mSpec.atk,
+          speed: mSpec.speed,
           atkCd: 0,
           aiTargetRoomId: null,
           aiPath: [],
           aiThinkCd: 0.4,
         });
-        this.pushEvent('minionSpawn', { name: `${pm.name}·倀鬼`, x: pm.x, y: pm.y });
+        this.pushEvent('minionSpawn', { name: `${pm.name}·倀鬼`, lv: mLv, x: pm.x, y: pm.y });
       }
     }
 
@@ -979,7 +983,7 @@ export class GameEngine {
             // Respawn minion at Hunter's gate after 22s
             const hSp = HUNTER_SPAWNS[this.hunter.spawnIdx];
             const spPos = tileCenter(hSp.tx, hSp.ty);
-            this.pendingMinions.push({ name: target.name.replace('·倀鬼', ''), x: spPos.x, y: spPos.y, timer: 22 });
+            this.pendingMinions.push({ name: target.name.replace('·倀鬼', ''), lv: target.lv, xp: target.xp, x: spPos.x, y: spPos.y, timer: 22 });
             this.pushEvent('minionBanished', { name: target.name, x: target.x, y: target.y });
           }
         }
@@ -1003,11 +1007,25 @@ export class GameEngine {
     }
   }
 
+  grantMinionXp(m, amount) {
+    m.xp += amount;
+    while (m.lv < MINION_LEVELS.length - 1 && m.xp >= m.xpNext) {
+      m.xp -= m.xpNext;
+      m.lv += 1;
+      const spec = MINION_LEVELS[m.lv];
+      const hpRatio = m.maxHp > 0 ? m.hp / m.maxHp : 1;
+      m.maxHp = spec.maxHp;
+      m.hp = Math.min(m.maxHp, Math.ceil(m.maxHp * Math.min(1, hpRatio + 0.4)));
+      m.atk = spec.atk;
+      m.speed = spec.speed;
+      m.xpNext = spec.xpNext;
+      this.pushEvent('minionLevelUp', { name: m.name, lv: m.lv, x: m.x, y: m.y });
+    }
+  }
+
   updateMinion(m, dt) {
     if (m.atkCd > 0) m.atkCd = Math.max(0, m.atkCd - dt);
     m.aiThinkCd -= dt;
-    // Scale minion atk slightly with hunter level
-    m.atk = Math.max(8, Math.floor(this.hunter.atk * 0.35));
 
     const curTx = Math.floor(m.x / TILE_SIZE);
     const curTy = Math.floor(m.y / TILE_SIZE);
@@ -1040,6 +1058,7 @@ export class GameEngine {
         targetRoom.doorHp = Math.max(0, targetRoom.doorHp - m.atk);
       }
       this.grantHunterXp(4);
+      this.grantMinionXp(m, MINION_XP_DOOR_HIT);
       this.pushEvent('doorHit', {
         roomId: targetRoom.id,
         dmg: targetRoom.shieldTimer > 0 ? 0 : m.atk,
@@ -1049,6 +1068,7 @@ export class GameEngine {
       if (targetRoom.doorHp <= 0) {
         targetRoom.doorBroken = true;
         targetRoom.doorClosed = false;
+        this.grantMinionXp(m, MINION_XP_DOOR_BREAK);
         this.pushEvent('doorBreak', { roomId: targetRoom.id, roomName: targetRoom.name });
       }
     }
@@ -1271,7 +1291,17 @@ export class GameEngine {
     });
 
     const remaining = this.sleepers.filter(x => x.alive).length;
-    if (remaining === 0) {
+    const humanSleepers = this.sleepers.filter(x => !x.isAI);
+    const allHumanSleepersDead = this.mode === 'online' && humanSleepers.length > 0 && humanSleepers.every(x => !x.alive);
+
+    if (allHumanSleepersDead) {
+      this.phase = 'ended';
+      this.winner = 'hunter';
+      this.winReason = humanSleepers.length === 1
+        ? `躺平者玩家 ${s.name} 已陣亡，獵夢者 ${this.hunter.name} 直接獲勝！`
+        : `所有躺平者玩家皆已陣亡，獵夢者 ${this.hunter.name} 直接獲勝！`;
+      this.pushEvent('hunterWin', { name: this.hunter.name });
+    } else if (remaining === 0) {
       this.phase = 'ended';
       this.winner = 'hunter';
       this.winReason = `${this.hunter.name} 獵殺了所有 6 名躺平者！`;
@@ -1603,6 +1633,9 @@ export class GameEngine {
       minions: this.minions.map(m => ({
         id: m.id,
         name: m.name,
+        lv: m.lv,
+        xp: Math.floor(m.xp),
+        xpNext: m.xpNext,
         x: Math.round(m.x),
         y: Math.round(m.y),
         facing: Math.round(m.facing * 100) / 100,

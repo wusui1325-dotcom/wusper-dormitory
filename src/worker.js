@@ -1,16 +1,20 @@
 import { GameEngine } from './shared/engine.js';
 
+const MAX_POOL_SLOTS = 7;
+
 export class MatchmakerDO {
   constructor(state, env) {
     this.state = state;
     this.env = env;
-    this.queue = []; // [{ ws, id, name, joinedAt }]
+    this.pools = []; // [{ id, slots: Array(7).fill(null) }]
+    this.nextPoolNum = 1;
   }
 
   async fetch(request) {
     const url = new URL(request.url);
     if (request.headers.get('Upgrade') !== 'websocket') {
-      return new Response(JSON.stringify({ queued: this.queue.length }), {
+      const activeCount = this.pools.reduce((sum, p) => sum + p.slots.filter(Boolean).length, 0);
+      return new Response(JSON.stringify({ pools: this.pools.length, players: activeCount }), {
         headers: { 'Content-Type': 'application/json' },
       });
     }
@@ -22,85 +26,164 @@ export class MatchmakerDO {
     const [client, server] = Object.values(pair);
     server.accept();
 
-    // Remove stale duplicate pid if any
-    this.queue = this.queue.filter(q => q.id !== pid && q.ws.readyState === 1);
+    // Clean any stale sockets & duplicate pids across all pools
+    this.cleanupPools(pid);
 
-    const entry = { ws: server, id: pid, name, joinedAt: Date.now() };
-    this.queue.push(entry);
+    // Always place incoming player into the first existing pool with an empty slot;
+    // only create a new pool when all existing pools are full (7/7).
+    let pool = this.pools.find(p => p.slots.some(s => s === null));
+    if (!pool) {
+      pool = {
+        id: `P${this.nextPoolNum++}`,
+        slots: Array(MAX_POOL_SLOTS).fill(null),
+      };
+      this.pools.push(pool);
+    }
 
-    server.addEventListener('close', () => {
-      this.queue = this.queue.filter(q => q.ws !== server);
-      this.broadcastQueue();
-    });
-    server.addEventListener('error', () => {
-      this.queue = this.queue.filter(q => q.ws !== server);
-      this.broadcastQueue();
-    });
-    server.addEventListener('message', (ev) => {
+    const seatIdx = pool.slots.findIndex(s => s === null);
+    const member = {
+      ws: server,
+      id: pid,
+      name,
+      ready: false, // Default NOT ready on entry
+      seat: seatIdx,
+      joinedAt: Date.now(),
+    };
+    pool.slots[seatIdx] = member;
+
+    const handleLeave = () => {
+      this.removeMember(pool, server);
+    };
+
+    server.addEventListener('close', handleLeave);
+    server.addEventListener('error', handleLeave);
+    server.addEventListener('message', async (ev) => {
       try {
         const msg = JSON.parse(ev.data);
-        if (msg.type === 'ping') {
-          server.send(JSON.stringify({ type: 'pong', count: this.queue.length }));
+        if (msg.type === 'setReady') {
+          member.ready = !!msg.ready;
+          this.broadcastPool(pool);
+          await this.checkPoolStart(pool);
+        } else if (msg.type === 'toggleReady') {
+          member.ready = !member.ready;
+          this.broadcastPool(pool);
+          await this.checkPoolStart(pool);
+        } else if (msg.type === 'ping') {
+          server.send(JSON.stringify({ type: 'pong' }));
         }
       } catch {}
     });
 
-    await this.tryMatch();
-    this.broadcastQueue();
-
+    this.broadcastPool(pool);
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  broadcastQueue() {
-    this.queue = this.queue.filter(q => q.ws.readyState === 1);
-    const payload = JSON.stringify({ type: 'queue', count: this.queue.length });
-    for (const q of this.queue) {
-      try { q.ws.send(payload); } catch {}
+  cleanupPools(duplicatePid = null) {
+    for (let i = this.pools.length - 1; i >= 0; i--) {
+      const pool = this.pools[i];
+      let changed = false;
+      for (let s = 0; s < MAX_POOL_SLOTS; s++) {
+        const m = pool.slots[s];
+        if (!m) continue;
+        if (m.ws.readyState !== 1 || (duplicatePid && m.id === duplicatePid)) {
+          if (duplicatePid && m.id === duplicatePid && m.ws.readyState === 1) {
+            try { m.ws.close(1000, 'Replaced'); } catch {}
+          }
+          pool.slots[s] = null;
+          changed = true;
+        }
+      }
+      if (pool.slots.every(s => s === null)) {
+        this.pools.splice(i, 1);
+      } else if (changed) {
+        this.broadcastPool(pool);
+      }
     }
   }
 
-  async tryMatch() {
-    this.queue = this.queue.filter(q => q.ws.readyState === 1);
-    while (this.queue.length >= 2) {
-      const p1 = this.queue.shift();
-      const p2 = this.queue.shift();
-      const roomId = crypto.randomUUID().slice(0, 12);
+  async removeMember(pool, ws) {
+    let removed = false;
+    for (let s = 0; s < MAX_POOL_SLOTS; s++) {
+      if (pool.slots[s] && pool.slots[s].ws === ws) {
+        pool.slots[s] = null;
+        removed = true;
+      }
+    }
+    if (!removed) return;
 
-      // Randomly assign one as Hunter and the other as Sleeper
-      const p1IsHunter = Math.random() < 0.5;
-      const role1 = p1IsHunter ? 'hunter' : 'sleeper';
-      const role2 = p1IsHunter ? 'sleeper' : 'hunter';
+    if (pool.slots.every(s => s === null)) {
+      const idx = this.pools.indexOf(pool);
+      if (idx !== -1) this.pools.splice(idx, 1);
+      return;
+    }
 
-      const humanPlayers = [
-        { id: p1.id, name: p1.name, role: role1 },
-        { id: p2.id, name: p2.name, role: role2 },
-      ];
+    this.broadcastPool(pool);
+    await this.checkPoolStart(pool);
+  }
 
-      // Initialize GameRoomDO
-      const id = this.env.GAME_ROOM.idFromName(roomId);
-      const stub = this.env.GAME_ROOM.get(id);
-      await stub.fetch('https://internal/init', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roomId, humanPlayers }),
-      });
+  broadcastPool(pool) {
+    const seated = pool.slots.filter(m => m && m.ws.readyState === 1);
+    const payload = JSON.stringify({
+      type: 'poolState',
+      poolId: pool.id,
+      maxSlots: MAX_POOL_SLOTS,
+      seatedCount: seated.length,
+      readyCount: seated.filter(m => m.ready).length,
+      slots: pool.slots.map((m, idx) => (m && m.ws.readyState === 1)
+        ? { seat: idx, id: m.id, name: m.name, ready: m.ready }
+        : null),
+    });
+    for (const m of seated) {
+      try { m.ws.send(payload); } catch {}
+    }
+  }
 
+  async checkPoolStart(pool) {
+    if (!this.pools.includes(pool)) return;
+
+    // Clean any closed sockets in this pool
+    for (let s = 0; s < MAX_POOL_SLOTS; s++) {
+      if (pool.slots[s] && pool.slots[s].ws.readyState !== 1) {
+        pool.slots[s] = null;
+      }
+    }
+
+    const seated = pool.slots.filter(Boolean);
+    if (seated.length < 2) return;
+    if (!seated.every(m => m.ready)) return;
+
+    // All seated players (>= 2) are ready -> launch immediately!
+    const idx = this.pools.indexOf(pool);
+    if (idx !== -1) this.pools.splice(idx, 1);
+
+    const roomId = crypto.randomUUID().slice(0, 12);
+    const hunterIdx = Math.floor(Math.random() * seated.length);
+
+    const humanPlayers = seated.map((m, i) => ({
+      id: m.id,
+      name: m.name,
+      role: i === hunterIdx ? 'hunter' : 'sleeper',
+    }));
+
+    const id = this.env.GAME_ROOM.idFromName(roomId);
+    const stub = this.env.GAME_ROOM.get(id);
+    await stub.fetch('https://internal/init', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId, humanPlayers }),
+    });
+
+    for (let i = 0; i < seated.length; i++) {
+      const m = seated[i];
+      const role = humanPlayers[i].role;
       try {
-        p1.ws.send(JSON.stringify({
+        m.ws.send(JSON.stringify({
           type: 'matched',
           roomId,
-          playerId: p1.id,
-          role: role1,
-          opponentName: p2.name,
-        }));
-      } catch {}
-      try {
-        p2.ws.send(JSON.stringify({
-          type: 'matched',
-          roomId,
-          playerId: p2.id,
-          role: role2,
-          opponentName: p1.name,
+          playerId: m.id,
+          role,
+          playerCount: seated.length,
+          players: humanPlayers,
         }));
       } catch {}
     }
@@ -220,10 +303,9 @@ export class GameRoomDO {
         }
       }
       if (this.engine.phase === 'ended') {
-        // Send one final state and stop after 2s
         setTimeout(() => this.stopLoop(), 2000);
       }
-    }, 50);
+    }, 33);
   }
 
   stopLoop() {
@@ -248,7 +330,7 @@ export default {
     }
 
     if (url.pathname === '/ws/matchmaking') {
-      const id = env.MATCHMAKER.idFromName('global-matchmaker-v1');
+      const id = env.MATCHMAKER.idFromName('global-matchmaker-v2');
       return env.MATCHMAKER.get(id).fetch(request);
     }
 

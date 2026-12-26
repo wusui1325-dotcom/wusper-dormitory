@@ -315,6 +315,26 @@ export const HUNTER_LEVELS = [
   { lv: 13, maxHp: 420000, atk: 22000, xpNext: 999999, speed: 208 },
 ];
 
+// Independent 倀鬼 Minion levels (Lv.1..12) — every stat slightly weaker than Hunter at same level
+export const MINION_LEVELS = [
+  null,
+  { lv: 1,  maxHp: 260,    atk: 10,    xpNext: 90,   speed: 144 },
+  { lv: 2,  maxHp: 450,    atk: 17,    xpNext: 150,  speed: 148 },
+  { lv: 3,  maxHp: 780,    atk: 31,    xpNext: 230,  speed: 152 },
+  { lv: 4,  maxHp: 1380,   atk: 58,    xpNext: 330,  speed: 156 },
+  { lv: 5,  maxHp: 2800,   atk: 130,   xpNext: 400,  speed: 160 },
+  { lv: 6,  maxHp: 5100,   atk: 245,   xpNext: 540,  speed: 164 },
+  { lv: 7,  maxHp: 9200,   atk: 450,   xpNext: 720,  speed: 168 },
+  { lv: 8,  maxHp: 16500,  atk: 820,   xpNext: 960,  speed: 172 },
+  { lv: 9,  maxHp: 29500,  atk: 1500,  xpNext: 1280, speed: 176 },
+  { lv: 10, maxHp: 53000,  atk: 2700,  xpNext: 1700, speed: 180 },
+  { lv: 11, maxHp: 95000,  atk: 4900,  xpNext: 2200, speed: 184 },
+  { lv: 12, maxHp: 170000, atk: 8800,  xpNext: 999999, speed: 188 },
+];
+
+export const MINION_XP_DOOR_HIT = 22;
+export const MINION_XP_DOOR_BREAK = 65;
+
 export const HUNTER_XP_DOOR_HIT = 12;
 export const HUNTER_XP_KILL = 150;
 export const HUNTER_XP_BUILDING_DESTROY = 18;

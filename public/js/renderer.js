@@ -73,7 +73,7 @@ const ASSET_FILES = {
 export class GameRenderer {
   constructor(canvas) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.ctx = canvas.getContext('2d', { alpha: false });
     this.grid = createMapGrid();
     this.images = {};
     this.patterns = {};
@@ -89,6 +89,9 @@ export class GameRenderer {
     this.floaters = [];
     this.shockwaves = [];
     this.arcs = [];
+    // Smooth high-refresh (up to 120fps) entity interpolation cache
+    this.smoothPos = new Map();
+    this.vigCache = { w: 0, h: 0, grad: null };
     this.loadAssets();
   }
 
@@ -109,6 +112,23 @@ export class GameRenderer {
     }
   }
 
+  resetSmooth() {
+    this.smoothPos.clear();
+  }
+
+  getSmoothXY(key, x, y, dt) {
+    let cur = this.smoothPos.get(key);
+    if (!cur || Math.hypot(x - cur.x, y - cur.y) > 180) {
+      cur = { x, y };
+      this.smoothPos.set(key, cur);
+      return cur;
+    }
+    const alpha = Math.min(1, dt * 22);
+    cur.x += (x - cur.x) * alpha;
+    cur.y += (y - cur.y) * alpha;
+    return cur;
+  }
+
   addFloater(x, y, text, color = '#e6e1d6') {
     this.floaters.push({ x, y, text, color, life: 1.15, maxLife: 1.15 });
   }
@@ -125,9 +145,11 @@ export class GameRenderer {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
-    if (this.canvas.width !== Math.floor(w * dpr) || this.canvas.height !== Math.floor(h * dpr)) {
-      this.canvas.width = Math.floor(w * dpr);
-      this.canvas.height = Math.floor(h * dpr);
+    const cw = Math.floor(w * dpr);
+    const ch = Math.floor(h * dpr);
+    if (this.canvas.width !== cw || this.canvas.height !== ch) {
+      this.canvas.width = cw;
+      this.canvas.height = ch;
     }
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
@@ -171,11 +193,19 @@ export class GameRenderer {
 
     if (this.cam.lockedToPlayer && state) {
       let target = null;
-      if (myRole === 'hunter') target = state.hunter;
-      else target = state.sleepers.find(s => s.id === myPlayerId);
-      if (target) {
-        this.cam.x += (target.x - this.cam.x) * Math.min(1, dt * 7);
-        this.cam.y += (target.y - this.cam.y) * Math.min(1, dt * 7);
+      let key = null;
+      if (myRole === 'hunter') {
+        target = state.hunter;
+        key = 'hunter';
+      } else {
+        target = state.sleepers.find(s => s.id === myPlayerId);
+        if (target) key = 's_' + target.id;
+      }
+      if (target && key) {
+        const sp = this.getSmoothXY(key, target.x, target.y, dt);
+        const camAlpha = Math.min(1, dt * 10);
+        this.cam.x += (sp.x - this.cam.x) * camAlpha;
+        this.cam.y += (sp.y - this.cam.y) * camAlpha;
       }
     }
 
@@ -297,7 +327,6 @@ export class GameRenderer {
           ctx.lineWidth = 2;
           ctx.strokeRect(stx * TILE_SIZE + 1, sty * TILE_SIZE + 1, TILE_SIZE - 2, TILE_SIZE - 2);
 
-          // Draw turret range circle if selected tile has a turret
           const selBld = rState.buildings.find(b => b.tx === stx && b.ty === sty);
           if (selBld && selBld.type === 'turret') {
             const hasWatchtower = rState.buildings.some(b => b.type === 'watchtower');
@@ -351,7 +380,7 @@ export class GameRenderer {
       this.drawDrops(ctx, state.drops, state.elapsed);
     }
 
-    // 7. Doors, Beds & Buildings (each with independent upgrade sprites!)
+    // 7. Doors, Beds & Buildings
     for (const rState of state.rooms) {
       const def = ROOM_DEFS[rState.id];
       this.drawDoor(ctx, def, rState);
@@ -362,19 +391,21 @@ export class GameRenderer {
       }
     }
 
-    // 8. Walking Sleepers
+    // 8. Walking Sleepers (interpolated for silky 120fps)
     for (const s of state.sleepers) {
       if (!s.alive || s.state !== 'walking') continue;
-      this.drawSleeperWalking(ctx, s, s.id === myPlayerId);
+      const sp = this.getSmoothXY('s_' + s.id, s.x, s.y, dt);
+      this.drawSleeperWalking(ctx, s, sp.x, sp.y, s.id === myPlayerId);
     }
 
     // 9. Projectiles & Electromagnetic Coil Arcs
     for (const p of state.projectiles) {
+      const pp = this.getSmoothXY('p_' + p.id, p.x, p.y, dt);
       ctx.save();
       const radius = Math.min(7, 3.2 + p.lv * 0.35);
       ctx.fillStyle = p.lv >= 6 ? '#d98c3a' : '#d6c18f';
       ctx.beginPath();
-      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+      ctx.arc(pp.x, pp.y, radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#4a3519';
       ctx.lineWidth = 1.2;
@@ -397,14 +428,15 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 10. 倀鬼 Minions (fallen sleepers assisting Hunter)
+    // 10. 倀鬼 Minions (independent levels + interpolated 120fps)
     if (state.minions && state.minions.length > 0) {
-      this.drawMinions(ctx, state.minions);
+      this.drawMinions(ctx, state.minions, dt);
     }
 
-    // 11. Dream Hunter (with level-based evolved models!)
+    // 11. Dream Hunter (interpolated 120fps)
     if (state.hunter.alive) {
-      this.drawHunter(ctx, state.hunter, state.prepTimer);
+      const hp = this.getSmoothXY('hunter', state.hunter.x, state.hunter.y, dt);
+      this.drawHunter(ctx, state.hunter, hp.x, hp.y, state.prepTimer);
     }
 
     // 12. Shockwaves & Floating Combat Text
@@ -433,11 +465,17 @@ export class GameRenderer {
 
     ctx.restore();
 
-    // 13. Subtle Vignette
-    const vig = ctx.createRadialGradient(vw / 2, vh / 2, Math.min(vw, vh) * 0.32, vw / 2, vh / 2, Math.max(vw, vh) * 0.72);
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(6,8,10,0.52)');
-    ctx.fillStyle = vig;
+    // 13. Cached Subtle Vignette (zero per-frame gradient allocations for 120fps)
+    if (this.vigCache.w !== vw || this.vigCache.h !== vh || !this.vigCache.grad) {
+      const vig = ctx.createRadialGradient(
+        vw / 2, vh / 2, Math.min(vw, vh) * 0.32,
+        vw / 2, vh / 2, Math.max(vw, vh) * 0.72
+      );
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(6,8,10,0.52)');
+      this.vigCache = { w: vw, h: vh, grad: vig };
+    }
+    ctx.fillStyle = this.vigCache.grad;
     ctx.fillRect(0, 0, vw, vh);
 
     // 14. Top-Right Minimap
@@ -475,11 +513,12 @@ export class GameRenderer {
     }
   }
 
-  drawMinions(ctx, minions) {
+  drawMinions(ctx, minions, dt) {
     const img = this.images.minion;
     for (const m of minions) {
+      const mp = this.getSmoothXY('m_' + m.id, m.x, m.y, dt);
       ctx.save();
-      ctx.translate(m.x, m.y);
+      ctx.translate(mp.x, mp.y);
 
       ctx.strokeStyle = 'rgba(156, 70, 104, 0.55)';
       ctx.fillStyle = 'rgba(92, 34, 58, 0.22)';
@@ -490,10 +529,11 @@ export class GameRenderer {
       ctx.stroke();
 
       ctx.save();
-      // minion.png has outstretched hands facing DOWN (+PI/2 -> offset -PI/2)
       ctx.rotate(m.facing - Math.PI / 2);
+      const scale = 1 + ((m.lv || 1) - 1) * 0.02;
+      const sz = Math.min(58, 46 * scale);
       if (img) {
-        ctx.drawImage(img, -23, -23, 46, 46);
+        ctx.drawImage(img, -sz / 2, -sz / 2, sz, sz);
       } else {
         ctx.fillStyle = '#7a3552';
         ctx.beginPath();
@@ -502,14 +542,15 @@ export class GameRenderer {
       }
       ctx.restore();
 
+      const label = `${m.name} Lv.${m.lv || 1}`;
       ctx.font = '600 10.5px "Noto Sans TC", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#090a0d';
-      ctx.fillText(m.name, 1, -30);
+      ctx.fillText(label, 1, -30);
       ctx.fillStyle = '#d9a0b8';
-      ctx.fillText(m.name, 0, -31);
+      ctx.fillText(label, 0, -31);
 
-      const bw = 42;
+      const bw = 44;
       const ratio = Math.max(0, Math.min(1, m.hp / m.maxHp));
       ctx.fillStyle = 'rgba(10, 12, 16, 0.85)';
       ctx.fillRect(-bw / 2, -26, bw, 5);
@@ -561,7 +602,6 @@ export class GameRenderer {
       ctx.strokeRect(px + 1, py + 1, TILE_SIZE - 2, TILE_SIZE - 2);
     }
 
-    // Compact LV pill
     ctx.fillStyle = 'rgba(12, 14, 18, 0.82)';
     ctx.fillRect(cx - 14, cy - 7, 28, 13);
     ctx.fillStyle = '#f2ece0';
@@ -569,7 +609,6 @@ export class GameRenderer {
     ctx.textAlign = 'center';
     ctx.fillText(`門${rState.doorLv}`, cx, cy + 3);
 
-    // Door HP bar
     const ratio = Math.max(0, Math.min(1, rState.doorHp / rState.doorMaxHp));
     if (ratio < 1 || rState.shieldTimer > 0 || rState.repairBurstTimer > 0) {
       const bw = TILE_SIZE - 6;
@@ -629,7 +668,6 @@ export class GameRenderer {
     ctx.save();
     ctx.translate(cx, cy);
     if (b.type === 'turret') {
-      // Base turret.png points UP (-PI/2); upgraded turret_2..5 point RIGHT (0 rad)
       const angleOffset = spriteKey === 'turret' ? Math.PI / 2 : 0;
       ctx.rotate(b.angle + angleOffset);
     }
@@ -641,7 +679,6 @@ export class GameRenderer {
     }
     ctx.restore();
 
-    // Mystery Box ready indicator
     if (b.type === 'mystery_box' && rState && rState.mysteryCd <= 0) {
       ctx.save();
       ctx.strokeStyle = 'rgba(216, 178, 92, 0.72)';
@@ -650,7 +687,6 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Abandoned pre-spawned fixture badge
     if (b.abandoned) {
       ctx.save();
       ctx.fillStyle = 'rgba(18, 22, 28, 0.85)';
@@ -683,9 +719,9 @@ export class GameRenderer {
     }
   }
 
-  drawSleeperWalking(ctx, s, isMe) {
+  drawSleeperWalking(ctx, s, sx, sy, isMe) {
     ctx.save();
-    ctx.translate(s.x, s.y);
+    ctx.translate(sx, sy);
 
     if (isMe) {
       ctx.strokeStyle = 'rgba(200, 162, 88, 0.75)';
@@ -717,9 +753,9 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  drawHunter(ctx, h, prepTimer) {
+  drawHunter(ctx, h, hx, hy, prepTimer) {
     ctx.save();
-    ctx.translate(h.x, h.y);
+    ctx.translate(hx, hy);
 
     if (h.locked) {
       ctx.strokeStyle = 'rgba(176, 58, 58, 0.85)';
@@ -785,10 +821,11 @@ export class GameRenderer {
   }
 
   drawMinimap(ctx, vw, state, myPlayerId) {
-    const mw = 172;
+    const compact = vw < 768;
+    const mw = compact ? 124 : 172;
     const mh = Math.round(mw * (MAP_ROWS / MAP_COLS));
-    const mx = vw - mw - 14;
-    const my = 62;
+    const mx = vw - mw - (compact ? 10 : 14);
+    const my = compact ? 98 : 62;
 
     ctx.save();
     ctx.fillStyle = 'rgba(14, 17, 21, 0.88)';
@@ -819,7 +856,6 @@ export class GameRenderer {
       ctx.fillRect(rx, ry, rw, rh);
     }
 
-    // Hallway drops on minimap
     if (state.drops) {
       for (const dr of state.drops) {
         ctx.fillStyle = '#d4af64';
@@ -827,12 +863,11 @@ export class GameRenderer {
       }
     }
 
-    // Minions on minimap
     if (state.minions) {
       for (const m of state.minions) {
         ctx.fillStyle = '#a8486c';
         ctx.beginPath();
-        ctx.arc(mx + m.x * sx, my + m.y * sy, 2.7, 0, Math.PI * 2);
+        ctx.arc(mx + m.x * sx, my + m.y * sy, 2.5, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -841,14 +876,14 @@ export class GameRenderer {
       if (!s.alive) continue;
       ctx.fillStyle = s.id === myPlayerId ? '#ebd299' : '#7cb08d';
       ctx.beginPath();
-      ctx.arc(mx + s.x * sx, my + s.y * sy, 2.6, 0, Math.PI * 2);
+      ctx.arc(mx + s.x * sx, my + s.y * sy, 2.4, 0, Math.PI * 2);
       ctx.fill();
     }
 
     if (state.hunter.alive) {
       ctx.fillStyle = '#d44c4c';
       ctx.beginPath();
-      ctx.arc(mx + state.hunter.x * sx, my + state.hunter.y * sy, 3.8, 0, Math.PI * 2);
+      ctx.arc(mx + state.hunter.x * sx, my + state.hunter.y * sy, 3.4, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
