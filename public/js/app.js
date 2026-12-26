@@ -3,10 +3,10 @@ import {
   BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
   GADGET_DEFS, MYSTERY_BOX_COST,
   getBuildingSpriteKey, getHunterTitle,
-} from './constants.js';
-import { GameEngine } from './engine.js';
-import { GameRenderer } from './renderer.js';
-import { sound } from './audio.js';
+} from './constants.js?v=20261227-1';
+import { GameEngine } from './engine.js?v=20261227-1';
+import { GameRenderer } from './renderer.js?v=20261227-1';
+import { sound } from './audio.js?v=20261227-1';
 
 const $ = (id) => document.getElementById(id);
 
@@ -849,25 +849,25 @@ function renderBuildList(container, tx, ty, me, room) {
       label: '基礎設施與產礦',
       items: [
         {
-          type: 'turret', name: '防禦炮台', img: '/assets/turret.png',
+          type: 'turret', name: '防禦炮台', img: '/assets/turret.png?v=20261227-1',
           cost: `${TURRET_LEVELS[1].costGold} 金`,
           desc: `自動鎖定並射擊獵夢者與倀鬼（傷害 ${TURRET_LEVELS[1].dmg}，升級進化模型）`,
           can: me.gold >= TURRET_LEVELS[1].costGold,
         },
         {
-          type: 'console', name: '遊戲機（發電）', img: '/assets/console.png',
+          type: 'console', name: '遊戲機（發電）', img: '/assets/console.png?v=20261227-1',
           cost: `${CONSOLE_LEVELS[1].costGold} 金`,
           desc: room.bedLv < 4 ? '需要床鋪 Lv.4 解鎖' : '持續產出電力（5 階段獨立模型）',
           can: room.bedLv >= 4 && me.gold >= CONSOLE_LEVELS[1].costGold,
         },
         {
-          type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png',
+          type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png?v=20261227-1',
           cost: `${REPAIR_LEVELS[1].costPower} 電`,
           desc: '每秒自動修復房門 2% 最大血量（可升級至 3.5%）',
           can: repairCount < 4 && me.power >= REPAIR_LEVELS[1].costPower,
         },
         {
-          type: 'mine', name: '銅礦開採機', img: '/assets/mine.png',
+          type: 'mine', name: '銅礦開採機', img: '/assets/mine.png?v=20261227-1',
           cost: `${MINE_LEVELS[1].costPower} 電`,
           desc: '每秒產出 +8 金幣，可升級為銀/金/鑽石礦機',
           can: me.power >= MINE_LEVELS[1].costPower,
@@ -879,7 +879,7 @@ function renderBuildList(container, tx, ty, me, room) {
       items: Object.values(GADGET_DEFS).filter(g => g.category === 'hightech').map(g => {
         const built = room.buildings.some(b => b.type === g.id);
         return {
-          type: g.id, name: g.name + (built ? '（已建）' : ''), img: `/assets/${g.sprite}.png`,
+          type: g.id, name: g.name + (built ? '（已建）' : ''), img: `/assets/${g.sprite}.png?v=20261227-1`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can: !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0),
@@ -891,7 +891,7 @@ function renderBuildList(container, tx, ty, me, room) {
       items: Object.values(GADGET_DEFS).filter(g => g.category === 'blacktech' || g.category === 'workshop').map(g => {
         const built = room.buildings.some(b => b.type === g.id);
         return {
-          type: g.id, name: g.name + (built ? '（已建）' : ''), img: `/assets/${g.sprite}.png`,
+          type: g.id, name: g.name + (built ? '（已建）' : ''), img: `/assets/${g.sprite}.png?v=20261227-1`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can: !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0),
@@ -987,7 +987,7 @@ function renderUpgradePanel(container, b, me, room) {
   const curSprite = getBuildingSpriteKey(b.type, b.lv);
   const nextSprite = next ? getBuildingSpriteKey(b.type, b.lv + 1) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261227-1" alt="" title="升級後新外觀" />`
     : '';
 
   const canRollMystery = b.type === 'mystery_box' && room.mysteryCd <= 0 && me.gold >= MYSTERY_BOX_COST;
@@ -997,7 +997,7 @@ function renderUpgradePanel(container, b, me, room) {
 
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261227-1" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${title}</strong>
         <div>${statDesc}</div>
