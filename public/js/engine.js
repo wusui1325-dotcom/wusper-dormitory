@@ -12,7 +12,7 @@ import {
   SKILL_SHADOW_CD, SKILL_SHADOW_DUR, SKILL_SIPHON_CD, SKILL_SIPHON_DUR,
   getHunterLevelSpec, getMinionLevelSpec,
   createMapGrid, isDoorOutsideTile,
-} from './constants.js?v=20261227-8';
+} from './constants.js?v=20261227-9';
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
@@ -654,6 +654,30 @@ export class GameEngine {
     return { ok: true };
   }
 
+  findNearestWalkablePos(px, py, entityType = 'sleeper', sleeperId = null) {
+    const startTx = clamp(Math.floor(px / TILE_SIZE), 1, MAP_COLS - 2);
+    const startTy = clamp(Math.floor(py / TILE_SIZE), 1, MAP_ROWS - 2);
+    for (let rad = 0; rad <= 4; rad++) {
+      let best = null;
+      let bestD = Infinity;
+      for (let dy = -rad; dy <= rad; dy++) {
+        for (let dx = -rad; dx <= rad; dx++) {
+          if (Math.abs(dx) !== rad && Math.abs(dy) !== rad) continue;
+          const tx = startTx + dx;
+          const ty = startTy + dy;
+          if (!this.isTileWalkableFor(tx, ty, entityType, sleeperId)) continue;
+          // Prefer hallway/interior tiles rather than closed doorway tiles
+          if (this.grid[ty][tx] === T_DOOR) continue;
+          const c = tileCenter(tx, ty);
+          const d = dist(px, py, c.x, c.y);
+          if (d < bestD) { bestD = d; best = c; }
+        }
+      }
+      if (best) return best;
+    }
+    return tileCenter(startTx, startTy);
+  }
+
   reviveMinion(minionId) {
     const h = this.hunter;
     if (!h.alive || h.locked) return { ok: false, reason: '目前無法執行復活' };
@@ -677,11 +701,12 @@ export class GameEngine {
       }
     }
 
+    const safePos = this.findNearestWalkablePos(m.x, m.y, 'sleeper', s.id);
     s.alive = true;
     s.state = 'walking';
     s.roomId = null;
-    s.x = m.x;
-    s.y = m.y;
+    s.x = safePos.x;
+    s.y = safePos.y;
     s.facing = m.facing || 0;
     s.invulnTimer = 10.0;
     s.reviveCount = (s.reviveCount || 0) + 1;
@@ -690,8 +715,13 @@ export class GameEngine {
     s.inputDx = 0;
     s.inputDy = 0;
     s.moveTarget = null;
+    s.aiStartDelay = 0;
+    s.aiThinkCd = 0;
     s.aiTargetRoomId = null;
     s.aiPath = [];
+    s.aiStuckTimer = 0;
+    s.aiLastX = safePos.x;
+    s.aiLastY = safePos.y;
 
     this.pushEvent('minionRevived', {
       sleeperId: s.id,
@@ -1082,7 +1112,7 @@ export class GameEngine {
 
     // 3. Update sleepers
     for (const s of this.sleepers) {
-      if (!s.alive || s.invulnTimer > 0) continue;
+      if (!s.alive) continue;
       if (s.repairCd > 0) s.repairCd = Math.max(0, s.repairCd - dt);
       if (s.invulnTimer > 0) s.invulnTimer = Math.max(0, s.invulnTimer - dt);
 
@@ -1435,21 +1465,14 @@ export class GameEngine {
           tx: targetRoom.door[0],
           ty: targetRoom.door[1],
         });
+        // Reset AI path immediately so the minion walks straight inside!
+        m.aiPath = [];
+        m.aiThinkCd = 0;
       }
     };
 
-    if (m.isHuman) {
-      if (m.inputDx !== 0 || m.inputDy !== 0) {
-        this.moveEntity(m, m.inputDx, m.inputDy, effSpeed, dt, 'hunter');
-      } else if (m.moveTarget) {
-        const md = dist(m.x, m.y, m.moveTarget.x, m.moveTarget.y);
-        if (md < 10) {
-          m.moveTarget = null;
-        } else {
-          this.moveEntity(m, m.moveTarget.x - m.x, m.moveTarget.y - m.y, effSpeed, dt, 'hunter');
-        }
-      }
-
+    const checkMinionContactCombat = () => {
+      // 1. Destroy non-grave buildings inside any broken-door room on contact
       for (const room of this.rooms) {
         if (!room.doorBroken) continue;
         for (const [key, b] of Object.entries(room.buildings)) {
@@ -1465,6 +1488,36 @@ export class GameEngine {
           }
         }
       }
+      // 2. Kill exposed sleepers (walking in hallway or sleeping behind a broken/open door)
+      for (const s of this.sleepers) {
+        if (!s.alive || s.invulnTimer > 0) continue;
+        let vulnerable = (s.state === 'walking');
+        if (s.state === 'sleeping' && s.roomId !== null) {
+          const r = this.getRoom(s.roomId);
+          if (r && (r.doorBroken || !r.doorClosed)) vulnerable = true;
+        }
+        if (vulnerable && dist(m.x, m.y, s.x, s.y) <= 1.05 * TILE_SIZE) {
+          this.grantMinionXp(m, MINION_XP_DOOR_BREAK);
+          this.killSleeper(s);
+          return true;
+        }
+      }
+      return false;
+    };
+
+    if (m.isHuman) {
+      if (m.inputDx !== 0 || m.inputDy !== 0) {
+        this.moveEntity(m, m.inputDx, m.inputDy, effSpeed, dt, 'hunter');
+      } else if (m.moveTarget) {
+        const md = dist(m.x, m.y, m.moveTarget.x, m.moveTarget.y);
+        if (md < 10) {
+          m.moveTarget = null;
+        } else {
+          this.moveEntity(m, m.moveTarget.x - m.x, m.moveTarget.y - m.y, effSpeed, dt, 'hunter');
+        }
+      }
+
+      if (checkMinionContactCombat() || this.phase === 'ended') return;
 
       if (m.atkCd <= 0) {
         let bestRoom = null;
@@ -1483,14 +1536,41 @@ export class GameEngine {
     const curTx = Math.floor(m.x / TILE_SIZE);
     const curTy = Math.floor(m.y / TILE_SIZE);
 
+    // Keep pursuing target room EVEN AFTER doorBroken === true until its owner is killed!
     let targetRoom = this.getRoom(m.aiTargetRoomId);
-    if (!targetRoom || !targetRoom.ownerId || !this.getSleeper(targetRoom.ownerId)?.alive || targetRoom.doorBroken) {
-      const occupied = this.rooms.filter(r => r.ownerId && this.getSleeper(r.ownerId)?.alive && !r.doorBroken);
-      if (occupied.length === 0) return;
-      occupied.sort((a, b) => dist(m.x, m.y, a.door[0] * TILE_SIZE, a.door[1] * TILE_SIZE) - dist(m.x, m.y, b.door[0] * TILE_SIZE, b.door[1] * TILE_SIZE));
+    let targetOwner = targetRoom && targetRoom.ownerId ? this.getSleeper(targetRoom.ownerId) : null;
+    if (!targetRoom || !targetOwner || !targetOwner.alive) {
+      const occupied = this.rooms.filter(r => r.ownerId && this.getSleeper(r.ownerId)?.alive);
+      if (occupied.length === 0) {
+        checkMinionContactCombat();
+        return;
+      }
+      // Prioritize already-broken rooms with an alive sleeper first, then nearest occupied room
+      occupied.sort((a, b) => {
+        if (a.doorBroken !== b.doorBroken) return a.doorBroken ? -1 : 1;
+        return dist(m.x, m.y, a.door[0] * TILE_SIZE, a.door[1] * TILE_SIZE) - dist(m.x, m.y, b.door[0] * TILE_SIZE, b.door[1] * TILE_SIZE);
+      });
       targetRoom = occupied[0];
+      targetOwner = this.getSleeper(targetRoom.ownerId);
       m.aiTargetRoomId = targetRoom.id;
       m.aiPath = [];
+    }
+
+    if (targetRoom.doorBroken || !targetRoom.doorClosed) {
+      // Door is broken! Walk straight inside the room to smash buildings and kill the sleeper!
+      const gx = Math.floor(targetOwner.x / TILE_SIZE);
+      const gy = Math.floor(targetOwner.y / TILE_SIZE);
+      if (m.aiThinkCd <= 0 || m.aiPath.length === 0) {
+        m.aiThinkCd = 0.5;
+        m.aiPath = this.findPath(curTx, curTy, gx, gy, 'hunter');
+      }
+      if (m.aiPath.length > 0) {
+        this.followPath(m, effSpeed, dt, 'hunter');
+      } else {
+        this.moveEntity(m, targetOwner.x - m.x, targetOwner.y - m.y, effSpeed, dt, 'hunter');
+      }
+      checkMinionContactCombat();
+      return;
     }
 
     const outside = isDoorOutsideTile(targetRoom);
@@ -1506,6 +1586,7 @@ export class GameEngine {
     } else if (m.atkCd <= 0) {
       attackDoorRoom(targetRoom);
     }
+    checkMinionContactCombat();
   }
 
   checkAutoBed(s) {
@@ -1829,26 +1910,62 @@ export class GameEngine {
       s.aiStartDelay = Math.max(0, s.aiStartDelay - dt);
       return;
     }
+    const curTx = Math.floor(s.x / TILE_SIZE);
+    const curTy = Math.floor(s.y / TILE_SIZE);
+
+    // Detect if stuck on a corner/doorway and force re-path
+    const moved = dist(s.x, s.y, s.aiLastX ?? s.x, s.aiLastY ?? s.y);
+    if (moved < 2) {
+      s.aiStuckTimer = (s.aiStuckTimer || 0) + dt;
+    } else {
+      s.aiStuckTimer = 0;
+      s.aiLastX = s.x;
+      s.aiLastY = s.y;
+    }
+    if (s.aiStuckTimer > 0.55) {
+      s.aiStuckTimer = 0;
+      s.aiPath = [];
+      s.aiTargetRoomId = null;
+    }
+
     let targetRoom = this.getRoom(s.aiTargetRoomId);
     if (!targetRoom || targetRoom.ownerId !== null || targetRoom.doorBroken) {
-      let best = null, bestD = Infinity;
+      const candidates = [];
       for (const r of this.rooms) {
         if (r.ownerId !== null || r.doorBroken) continue;
         const bc = tileCenter(r.bed[0], r.bed[1]);
-        const d = dist(s.x, s.y, bc.x, bc.y);
-        if (d < bestD) { bestD = d; best = r; }
+        candidates.push({ r, d: dist(s.x, s.y, bc.x, bc.y) });
       }
-      targetRoom = best;
-      s.aiTargetRoomId = best ? best.id : null;
+      candidates.sort((a, b) => a.d - b.d);
+      targetRoom = null;
       s.aiPath = [];
+      for (const c of candidates) {
+        const path = this.findPath(curTx, curTy, c.r.bed[0], c.r.bed[1], 'sleeper', s.id);
+        if (path.length > 0 || (curTx === c.r.bed[0] && curTy === c.r.bed[1])) {
+          targetRoom = c.r;
+          s.aiTargetRoomId = c.r.id;
+          s.aiPath = path;
+          break;
+        }
+      }
+      if (!targetRoom) {
+        s.aiTargetRoomId = null;
+        // No intact empty room left: move away from Hunter along hallways instead of freezing
+        if (s.aiPath.length === 0) {
+          const fleeTarget = DROP_SPAWN_TILES
+            .slice()
+            .sort((a, b) => dist(this.hunter.x, this.hunter.y, b.tx * TILE_SIZE, b.ty * TILE_SIZE) - dist(this.hunter.x, this.hunter.y, a.tx * TILE_SIZE, a.ty * TILE_SIZE))[0];
+          if (fleeTarget) {
+            s.aiPath = this.findPath(curTx, curTy, fleeTarget.tx, fleeTarget.ty, 'sleeper', s.id);
+          }
+        }
+      }
     }
-    if (!targetRoom) return;
 
-    const curTx = Math.floor(s.x / TILE_SIZE);
-    const curTy = Math.floor(s.y / TILE_SIZE);
-    if (s.aiPath.length === 0) {
+    if (targetRoom && s.aiPath.length === 0) {
       s.aiPath = this.findPath(curTx, curTy, targetRoom.bed[0], targetRoom.bed[1], 'sleeper', s.id);
     }
+
     if (s.aiPath.length > 0) {
       const next = s.aiPath[0];
       const nc = tileCenter(next.tx, next.ty);
@@ -1857,7 +1974,7 @@ export class GameEngine {
       } else {
         this.moveEntity(s, nc.x - s.x, nc.y - s.y, s.speed, dt, 'sleeper');
       }
-    } else {
+    } else if (targetRoom) {
       const bc = tileCenter(targetRoom.bed[0], targetRoom.bed[1]);
       this.moveEntity(s, bc.x - s.x, bc.y - s.y, s.speed, dt, 'sleeper');
     }
@@ -2027,7 +2144,7 @@ export class GameEngine {
     // Chase exposed sleepers (walking in hallway or broken door)
     let exposedTarget = null, bestExpD = Infinity;
     for (const s of this.sleepers) {
-      if (!s.alive) continue;
+      if (!s.alive || s.invulnTimer > 0) continue;
       let exposed = (s.state === 'walking');
       if (s.state === 'sleeping' && s.roomId !== null) {
         const r = this.getRoom(s.roomId);

@@ -462,9 +462,9 @@ export const HUNTER_PASSIVES = [
 // Early game: thick HP, moderate-low ATK. Late game: powerful exponential scaling with NO level cap!
 export const HUNTER_LEVELS = [
   null,
-  { lv: 1,  maxHp: 780,     atk: 9,     xpNext: 75,   speed: 155 },
-  { lv: 2,  maxHp: 1350,    atk: 15,    xpNext: 130,  speed: 159 },
-  { lv: 3,  maxHp: 2350,    atk: 27,    xpNext: 200,  speed: 163 },
+  { lv: 1,  maxHp: 740,     atk: 7,     xpNext: 185,  speed: 152 },
+  { lv: 2,  maxHp: 1250,    atk: 12,    xpNext: 295,  speed: 156 },
+  { lv: 3,  maxHp: 2150,    atk: 22,    xpNext: 420,  speed: 161 },
   { lv: 4,  maxHp: 4100,    atk: 52,    xpNext: 290,  speed: 167 },
   { lv: 5,  maxHp: 7400,    atk: 135,   xpNext: 390,  speed: 172 },
   { lv: 6,  maxHp: 13500,   atk: 290,   xpNext: 520,  speed: 176 },
@@ -494,9 +494,9 @@ export function getHunterLevelSpec(lv) {
 // Independent 倀鬼 Minion levels — thick early HP, moderate-low early ATK, NO level cap, slightly weaker than Hunter
 export const MINION_LEVELS = [
   null,
-  { lv: 1,  maxHp: 560,    atk: 6,     xpNext: 68,   speed: 143 },
-  { lv: 2,  maxHp: 970,    atk: 11,    xpNext: 115,  speed: 147 },
-  { lv: 3,  maxHp: 1700,   atk: 19,    xpNext: 175,  speed: 151 },
+  { lv: 1,  maxHp: 520,    atk: 5,     xpNext: 130,  speed: 141 },
+  { lv: 2,  maxHp: 900,    atk: 9,     xpNext: 210,  speed: 145 },
+  { lv: 3,  maxHp: 1580,   atk: 16,    xpNext: 310,  speed: 149 },
   { lv: 4,  maxHp: 2950,   atk: 36,    xpNext: 250,  speed: 155 },
   { lv: 5,  maxHp: 5300,   atk: 95,    xpNext: 340,  speed: 159 },
   { lv: 6,  maxHp: 9700,   atk: 205,   xpNext: 450,  speed: 163 },
