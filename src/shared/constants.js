@@ -2,8 +2,8 @@
 // Zero external dependencies; runs identically in Browser and Cloudflare Durable Objects.
 
 export const TILE_SIZE = 56;
-export const MAP_COLS = 36;
-export const MAP_ROWS = 26;
+export const MAP_COLS = 38;
+export const MAP_ROWS = 28;
 export const WORLD_W = MAP_COLS * TILE_SIZE;
 export const WORLD_H = MAP_ROWS * TILE_SIZE;
 
@@ -19,48 +19,69 @@ export const T_DOOR = 4;
 export const T_BED = 5;
 export const T_HEAL = 6;
 
-// 10 varied dorm rooms (6 large 6x4 suites & 4 compact 4x4 rooms)
-// Adjacent doors (101+102, 103+104, 301+302, 303+304) enable original cross-room turret defense!
+// 10 hand-crafted asymmetric dormitory rooms across staggered modern wings
+// Non-symmetric footprints, varied orientations, natural corridors & crossfire corners
 export const ROOM_DEFS = [
-  // Top row
-  { id: 0, name: '101 大宿舍', x: 3,  y: 3,  w: 6, h: 4, door: [8, 7],  bed: [4, 3],  facing: 'S' },
-  { id: 1, name: '102 宿舍',   x: 11, y: 3,  w: 4, h: 4, door: [12, 7], bed: [13, 3], facing: 'S' },
-  { id: 2, name: '103 宿舍',   x: 21, y: 3,  w: 4, h: 4, door: [23, 7], bed: [22, 3], facing: 'S' },
-  { id: 3, name: '104 大宿舍', x: 27, y: 3,  w: 6, h: 4, door: [27, 7], bed: [31, 3], facing: 'S' },
-  // Middle sides (large suites)
-  { id: 4, name: '201 大宿舍', x: 3,  y: 11, w: 6, h: 4, door: [9, 12],  bed: [3, 12],  facing: 'E' },
-  { id: 5, name: '202 大宿舍', x: 27, y: 11, w: 6, h: 4, door: [26, 12], bed: [32, 12], facing: 'W' },
-  // Bottom row
-  { id: 6, name: '301 大宿舍', x: 3,  y: 19, w: 6, h: 4, door: [8, 18],  bed: [4, 22],  facing: 'N' },
-  { id: 7, name: '302 宿舍',   x: 11, y: 19, w: 4, h: 4, door: [12, 18], bed: [13, 22], facing: 'N' },
-  { id: 8, name: '303 宿舍',   x: 21, y: 19, w: 4, h: 4, door: [23, 18], bed: [22, 22], facing: 'N' },
-  { id: 9, name: '304 大宿舍', x: 27, y: 19, w: 6, h: 4, door: [27, 18], bed: [31, 22], facing: 'N' },
+  // Northwest L-wing
+  { id: 0, name: 'A1 轉角套房', x: 2,  y: 2,  w: 6, h: 4, door: [8, 4],   bed: [3, 2],  facing: 'E' },
+  // North staggered nook
+  { id: 1, name: 'A2 單人雅房', x: 11, y: 3,  w: 4, h: 4, door: [12, 7],  bed: [14, 3], facing: 'S' },
+  // Northeast long suite
+  { id: 2, name: 'A3 景觀長房', x: 19, y: 2,  w: 7, h: 4, door: [21, 6],  bed: [25, 2], facing: 'S' },
+  // Far-east upper vertical suite
+  { id: 3, name: 'B1 東北角房', x: 30, y: 3,  w: 5, h: 5, door: [29, 6],  bed: [34, 4], facing: 'W' },
+  // West-mid staggered room
+  { id: 4, name: 'B2 西翼窄房', x: 2,  y: 9,  w: 4, h: 5, door: [6, 11],  bed: [2, 12], facing: 'E' },
+  // Central-east offset island dorm
+  { id: 5, name: 'C1 中庭島房', x: 23, y: 11, w: 5, h: 4, door: [22, 13], bed: [27, 11], facing: 'W' },
+  // Far-east lower side dorm
+  { id: 6, name: 'C2 東側邊間', x: 32, y: 12, w: 4, h: 5, door: [31, 14], bed: [35, 16], facing: 'W' },
+  // Southwest corner large dorm
+  { id: 7, name: 'D1 西南大寢', x: 3,  y: 18, w: 5, h: 5, door: [6, 17],  bed: [3, 22], facing: 'N' },
+  // South-central staggered room
+  { id: 8, name: 'D2 南翼中房', x: 12, y: 21, w: 6, h: 4, door: [14, 20], bed: [17, 24], facing: 'N' },
+  // Southeast asymmetric suite
+  { id: 9, name: 'D3 東南套房', x: 24, y: 20, w: 6, h: 5, door: [24, 19], bed: [29, 24], facing: 'N' },
 ];
 
-// 4 edge spawn & healing zones for the Hunter
+// Hand-crafted architectural pillars & stairwell/elevator partitions in corridors
+export const MAP_PILLARS = [
+  // Elevator core partition north-center
+  [17, 8], [18, 8], [17, 9],
+  // West lounge divider column
+  [9, 14], [9, 15],
+  // South-east stairwell pillar
+  [20, 16], [21, 16], [21, 17],
+  // Far southeast utility alcove wall
+  [33, 21], [34, 21], [34, 22],
+  // North-west corridor column
+  [9, 9],
+];
+
+// 4 asymmetric edge spawn & healing zones (stairwells / fire exits)
 export const HUNTER_SPAWNS = [
-  { id: 0, name: '北門禁區', tx: 17, ty: 1 },
-  { id: 1, name: '南門禁區', tx: 17, ty: 24 },
-  { id: 2, name: '西門禁區', tx: 1,  ty: 13 },
-  { id: 3, name: '東門禁區', tx: 34, ty: 13 },
+  { id: 0, name: '北梯禁區',   tx: 16, ty: 1 },
+  { id: 1, name: '東側消防口', tx: 35, ty: 9 },
+  { id: 2, name: '西側逃生門', tx: 1,  ty: 15 },
+  { id: 3, name: '南門大廳口', tx: 20, ty: 26 },
 ];
 
-// 6 sleeper center spawn points
+// 6 sleeper spawn points in the irregular Central-West Atrium Lobby
 export const SLEEPER_SPAWNS = [
-  { tx: 16, ty: 11 },
-  { tx: 18, ty: 11 },
-  { tx: 20, ty: 11 },
-  { tx: 16, ty: 14 },
-  { tx: 18, ty: 14 },
-  { tx: 20, ty: 14 },
+  { tx: 11, ty: 11 },
+  { tx: 13, ty: 11 },
+  { tx: 15, ty: 12 },
+  { tx: 11, ty: 14 },
+  { tx: 13, ty: 14 },
+  { tx: 15, ty: 14 },
 ];
 
-// Hallway drop spawn candidates for Hunter equipment
+// Hand-placed hallway equipment drop locations across junctions & alcoves
 export const DROP_SPAWN_TILES = [
-  { tx: 10, ty: 9 },  { tx: 17, ty: 9 },  { tx: 25, ty: 9 },
-  { tx: 12, ty: 13 }, { tx: 23, ty: 13 },
-  { tx: 10, ty: 16 }, { tx: 17, ty: 16 }, { tx: 25, ty: 16 },
-  { tx: 17, ty: 5 },  { tx: 17, ty: 21 },
+  { tx: 10, ty: 8 },  { tx: 16, ty: 6 },  { tx: 27, ty: 8 },
+  { tx: 8,  ty: 12 }, { tx: 19, ty: 13 }, { tx: 30, ty: 10 },
+  { tx: 10, ty: 18 }, { tx: 19, ty: 19 }, { tx: 29, ty: 17 },
+  { tx: 32, ty: 24 },
 ];
 
 export const AI_NAMES = [
@@ -407,6 +428,12 @@ export function createMapGrid() {
     }
     grid[r.door[1]][r.door[0]] = T_DOOR;
     grid[r.bed[1]][r.bed[0]] = T_BED;
+  }
+
+  for (const [px, py] of MAP_PILLARS) {
+    if (px > 0 && px < MAP_COLS - 1 && py > 0 && py < MAP_ROWS - 1 && grid[py][px] === T_HALL) {
+      grid[py][px] = T_WALL;
+    }
   }
 
   for (const s of HUNTER_SPAWNS) {

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css?v=20261227-2" />
+  <link rel="stylesheet" href="/style.css?v=20261227-3" />
 </head>
 <body>
   <!-- Screen 1: First-Entry Nickname -->
@@ -45,12 +45,12 @@
         <div class="lobby-hero-top">
           <div class="hero-emblems">
             <div class="emblem-box">
-              <img src="/assets/sleeper.png?v=20261227-2" alt="躺平者" />
+              <img src="/assets/sleeper.png?v=20261227-3" alt="躺平者" />
               <span>躺平者 × 6</span>
             </div>
             <div class="emblem-divider">VS</div>
             <div class="emblem-box emblem-hunter">
-              <img src="/assets/hunter.png?v=20261227-2" alt="獵夢者" />
+              <img src="/assets/hunter.png?v=20261227-3" alt="獵夢者" />
               <span>獵夢者 × 1</span>
             </div>
           </div>
@@ -138,13 +138,13 @@
 
       <div class="role-grid">
         <button id="role-pick-sleeper" class="role-card selected" type="button" data-role="sleeper">
-          <img src="/assets/sleeper.png?v=20261227-2" alt="躺平者" class="role-preview" />
+          <img src="/assets/sleeper.png?v=20261227-3" alt="躺平者" class="role-preview" />
           <div class="role-title">躺平者</div>
           <div class="role-desc">開局尋找宿舍上床關門，靠床鋪與礦機累積金幣與電力，建造炮台、維修台與高科技設施擊殺獵夢者。</div>
         </button>
 
         <button id="role-pick-hunter" class="role-card" type="button" data-role="hunter">
-          <img src="/assets/hunter.png?v=20261227-2" alt="獵夢者" class="role-preview" />
+          <img src="/assets/hunter.png?v=20261227-3" alt="獵夢者" class="role-preview" />
           <div class="role-title">獵夢者</div>
           <div class="role-desc">30 秒解除禁錮後於邊緣出擊，攻擊房門與擊殺宿友累積經驗升級，施放狂暴與震懾摧毀所有防線。</div>
         </button>
@@ -182,18 +182,18 @@
         <div id="hud-sleeper-stats" class="status-body">
           <div class="status-res-grid">
             <div class="res-box res-gold">
-              <div class="res-lbl">金幣</div>
-              <div class="res-val-row">
-                <strong id="hud-gold">0</strong>
+              <div class="res-top">
+                <span class="res-lbl"><svg class="res-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5h5M9.5 14.5h5"/></svg>金幣</span>
                 <span id="hud-gps" class="res-rate">+0/s</span>
               </div>
+              <strong id="hud-gold" class="res-num">0</strong>
             </div>
             <div class="res-box res-power">
-              <div class="res-lbl">電力</div>
-              <div class="res-val-row">
-                <strong id="hud-power">0</strong>
+              <div class="res-top">
+                <span class="res-lbl"><svg class="res-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>電力</span>
                 <span id="hud-pps" class="res-rate">+0/s</span>
               </div>
+              <strong id="hud-power" class="res-num">0</strong>
             </div>
           </div>
 
@@ -263,7 +263,7 @@
     <!-- Bottom-Right Circular Action Buttons (No Bottom Bar) -->
     <div id="fab-sleeper" class="fab-cluster hidden">
       <button id="act-repair-door" class="fab-btn fab-repair" type="button" title="緊急維修房門 (空白鍵)">
-        <img src="/assets/repair.png?v=20261227-2" alt="" class="fab-ico" />
+        <img src="/assets/repair.png?v=20261227-3" alt="" class="fab-ico" />
         <span class="fab-lbl">緊急維修</span>
         <span id="lbl-repair-cd" class="fab-sub">就緒</span>
       </button>
@@ -271,12 +271,12 @@
 
     <div id="fab-hunter" class="fab-cluster hidden">
       <button id="act-skill-frenzy" class="fab-btn fab-crimson" type="button" title="猛鬼狂暴 [Q]">
-        <img src="/assets/drop_axe.png?v=20261227-2" alt="" class="fab-ico" />
+        <img src="/assets/drop_axe.png?v=20261227-3" alt="" class="fab-ico" />
         <span class="fab-lbl">狂暴</span>
         <span id="lbl-frenzy-cd" class="fab-sub">就緒</span>
       </button>
       <button id="act-skill-shock" class="fab-btn fab-crimson" type="button" title="猛鬼震懾 [E]">
-        <img src="/assets/coil.png?v=20261227-2" alt="" class="fab-ico" />
+        <img src="/assets/coil.png?v=20261227-3" alt="" class="fab-ico" />
         <span class="fab-lbl">震懾</span>
         <span id="lbl-shock-cd" class="fab-sub">就緒</span>
       </button>
@@ -306,6 +306,6 @@
     </div>
   </section>
 
-  <script type="module" src="/js/app.js?v=20261227-2"></script>
+  <script type="module" src="/js/app.js?v=20261227-3"></script>
 </body>
 </html>

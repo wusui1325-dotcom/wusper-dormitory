@@ -10,7 +10,7 @@ import {
   MYSTERY_BOX_COST, MYSTERY_BOX_CD,
   SKILL_REPAIR_CD, SKILL_FRENZY_CD, SKILL_FRENZY_DUR, SKILL_SHOCK_CD, SKILL_SHOCK_DUR,
   createMapGrid, isDoorOutsideTile,
-} from './constants.js?v=20261227-2';
+} from './constants.js?v=20261227-3';
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
@@ -189,6 +189,8 @@ export class GameEngine {
       aiPath: [],
       aiThinkCd: 0.5,
       aiDoorTimer: 0,
+      aiDoorStartHp: 0,
+      aiRoomCooldowns: {},
     };
 
     this.projectiles = [];
@@ -822,17 +824,36 @@ export class GameEngine {
         const room = this.getRoom(s.roomId);
         if (!room) break;
 
-        let gps = BED_LEVELS[room.bedLv].gps;
+        const mult = room.hasGrave ? 1.20 : 1.0;
+        const bedGold = Math.ceil(BED_LEVELS[room.bedLv].gps * mult);
+        let gps = bedGold;
         let pps = 0;
         let repairPct = 0;
+        const mines = [];
+        const consoles = [];
         for (const b of Object.values(room.buildings)) {
-          if (b.type === 'console') pps += CONSOLE_LEVELS[b.lv].pps;
-          else if (b.type === 'mine') gps += MINE_LEVELS[b.lv].gps;
-          else if (b.type === 'repair') repairPct += REPAIR_LEVELS[b.lv].healPct;
+          if (b.type === 'console') {
+            const pAmt = CONSOLE_LEVELS[b.lv].pps;
+            pps += pAmt;
+            consoles.push([b.tx, b.ty, pAmt]);
+          } else if (b.type === 'mine') {
+            const mAmt = Math.ceil(MINE_LEVELS[b.lv].gps * mult);
+            gps += mAmt;
+            mines.push([b.tx, b.ty, mAmt]);
+          } else if (b.type === 'repair') {
+            repairPct += REPAIR_LEVELS[b.lv].healPct;
+          }
         }
-        if (room.hasGrave) gps = Math.ceil(gps * 1.20);
         s.gold += gps;
         s.power += pps;
+        this.pushEvent('incomeTick', {
+          roomId: room.id,
+          bedTx: room.bed[0],
+          bedTy: room.bed[1],
+          bedGold,
+          mines,
+          consoles,
+        });
         if (!room.doorBroken && room.doorClosed && repairPct > 0 && room.doorHp < room.doorMaxHp) {
           room.doorHp = Math.min(room.doorMaxHp, room.doorHp + room.doorMaxHp * repairPct);
         }
@@ -1443,11 +1464,21 @@ export class GameEngine {
   updateAiHunter(dt, moveSpeed) {
     const h = this.hunter;
     h.aiThinkCd -= dt;
+    if (!h.aiRoomCooldowns) h.aiRoomCooldowns = {};
+    for (const rid of Object.keys(h.aiRoomCooldowns)) {
+      h.aiRoomCooldowns[rid] -= dt;
+      if (h.aiRoomCooldowns[rid] <= 0) delete h.aiRoomCooldowns[rid];
+    }
 
-    if (h.hp / h.maxHp < 0.28) {
+    if (h.hp / h.maxHp < 0.32) {
+      if (h.aiMode !== 'heal' && h.aiTargetRoomId !== null) {
+        h.aiRoomCooldowns[h.aiTargetRoomId] = 24;
+      }
       h.aiMode = 'heal';
     } else if (h.aiMode === 'heal' && h.hp / h.maxHp >= 0.90) {
       h.aiMode = 'hunt';
+      h.aiTargetRoomId = null;
+      h.aiDoorTimer = 0;
       h.aiPath = [];
     }
 
@@ -1532,21 +1563,47 @@ export class GameEngine {
       }
     }
 
-    // Pick an occupied room to attack
+    // Smart tactical target selection across ALL occupied rooms (anti-camp rotation + threat/opportunity scoring)
     let targetRoom = this.getRoom(h.aiTargetRoomId);
     h.aiDoorTimer += dt;
-    if (!targetRoom || !targetRoom.ownerId || !this.getSleeper(targetRoom.ownerId)?.alive || h.aiDoorTimer > 18) {
+
+    const targetInvalid = !targetRoom || !targetRoom.ownerId || !this.getSleeper(targetRoom.ownerId)?.alive || targetRoom.doorBroken;
+    const stalledOnStrongDoor = targetRoom && h.aiDoorTimer > 9.5 && (targetRoom.doorHp / Math.max(1, targetRoom.doorMaxHp)) > 0.62;
+    const maxEngageExceeded = h.aiDoorTimer > 16;
+
+    if (targetInvalid || stalledOnStrongDoor || maxEngageExceeded) {
+      if (targetRoom && !targetInvalid && (stalledOnStrongDoor || maxEngageExceeded)) {
+        h.aiRoomCooldowns[targetRoom.id] = 22;
+      }
       const occupied = this.rooms.filter(r => r.ownerId && this.getSleeper(r.ownerId)?.alive && !r.doorBroken);
       if (occupied.length > 0) {
-        occupied.sort((a, b) => {
-          const ta = Object.values(a.buildings).filter(x => x.type === 'turret').length;
-          const tb = Object.values(b.buildings).filter(x => x.type === 'turret').length;
-          const da = dist(h.x, h.y, a.door[0] * TILE_SIZE, a.door[1] * TILE_SIZE);
-          const db = dist(h.x, h.y, b.door[0] * TILE_SIZE, b.door[1] * TILE_SIZE);
-          return (ta * 160 + da) - (tb * 160 + db);
-        });
+        const scoreRoom = (r) => {
+          const dc = tileCenter(r.door[0], r.door[1]);
+          const travel = dist(h.x, h.y, dc.x, dc.y);
+          // Sum turret DPS inside room + crossfire turrets from neighboring rooms
+          let turretDps = 0;
+          for (const other of this.rooms) {
+            if (!other.ownerId) continue;
+            for (const b of Object.values(other.buildings)) {
+              if (b.type !== 'turret') continue;
+              const bc = tileCenter(b.tx, b.ty);
+              const tDef = TURRET_LEVELS[b.lv];
+              if (other.id === r.id || dist(bc.x, bc.y, dc.x, dc.y) <= tDef.range * TILE_SIZE) {
+                turretDps += tDef.dmg / tDef.rate;
+              }
+            }
+          }
+          const hpRatio = r.doorHp / Math.max(1, r.doorMaxHp);
+          const toughness = r.doorLv * 95 + hpRatio * 240;
+          const finishBonus = hpRatio < 0.42 ? -420 : 0;
+          const cdPenalty = (h.aiRoomCooldowns[r.id] || 0) * 95;
+          const jitter = (Math.random() - 0.5) * 140;
+          return travel * 0.55 + turretDps * 9.5 + toughness + cdPenalty + finishBonus + jitter;
+        };
+        occupied.sort((a, b) => scoreRoom(a) - scoreRoom(b));
         targetRoom = occupied[0];
         h.aiTargetRoomId = targetRoom.id;
+        h.aiDoorStartHp = targetRoom.doorHp;
         h.aiDoorTimer = 0;
         h.aiPath = [];
       }

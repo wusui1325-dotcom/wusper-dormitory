@@ -6,9 +6,9 @@ import {
   HUNTER_DROP_DEFS,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   createMapGrid,
-} from './constants.js?v=20261227-2';
+} from './constants.js?v=20261227-3';
 
-const VER = '20261227-2';
+const VER = '20261227-3';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
@@ -112,6 +112,8 @@ export class GameRenderer {
     };
     this.selectedTile = null;
     this.floaters = [];
+    this.incomeFloaters = [];
+    this.popAnims = new Map();
     this.shockwaves = [];
     this.arcs = [];
     this.smoothPos = new Map();
@@ -157,17 +159,19 @@ export class GameRenderer {
       ctx.fillRect(TILE_SIZE, TILE_SIZE, WORLD_W - TILE_SIZE * 2, WORLD_H - TILE_SIZE * 2);
     }
 
-    // 2. Central sleeper spawn plaza markings
+    // 2. Handcrafted irregular Central-West Atrium Lobby markings
     ctx.save();
-    ctx.strokeStyle = 'rgba(200, 162, 88, 0.24)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(15 * TILE_SIZE, 10 * TILE_SIZE, 6 * TILE_SIZE, 6 * TILE_SIZE);
-    ctx.fillStyle = 'rgba(200, 162, 88, 0.05)';
-    ctx.fillRect(15 * TILE_SIZE, 10 * TILE_SIZE, 6 * TILE_SIZE, 6 * TILE_SIZE);
-    ctx.fillStyle = 'rgba(200, 162, 88, 0.38)';
+    ctx.strokeStyle = 'rgba(180, 198, 220, 0.20)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([8, 6]);
+    ctx.strokeRect(10.5 * TILE_SIZE, 10.5 * TILE_SIZE, 5.5 * TILE_SIZE, 4.8 * TILE_SIZE);
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(180, 198, 220, 0.04)';
+    ctx.fillRect(10.5 * TILE_SIZE, 10.5 * TILE_SIZE, 5.5 * TILE_SIZE, 4.8 * TILE_SIZE);
+    ctx.fillStyle = 'rgba(200, 214, 232, 0.42)';
     ctx.font = '600 12px "Noto Sans TC", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('宿舍中庭集合點', 18 * TILE_SIZE, 10 * TILE_SIZE - 8);
+    ctx.fillText('宿舍中庭大廳', 13.25 * TILE_SIZE, 10.5 * TILE_SIZE - 8);
     ctx.restore();
 
     // 3. Hunter 4 edge spawn & healing zones
@@ -229,6 +233,42 @@ export class GameRenderer {
 
   resetSmooth() {
     this.smoothPos.clear();
+    this.popAnims.clear();
+    this.incomeFloaters.length = 0;
+  }
+
+  triggerIncomePop(tx, ty, kind, amt) {
+    if (!amt || amt <= 0) return;
+    this.popAnims.set(`${tx},${ty}`, { t: 0, dur: 0.34 });
+    // Avoid unbounded buildup if tab was backgrounded
+    if (this.incomeFloaters.length > 60) this.incomeFloaters.shift();
+    this.incomeFloaters.push({
+      x: (tx + 0.84) * TILE_SIZE,
+      y: (ty + 0.16) * TILE_SIZE,
+      kind,
+      amt,
+      life: 0.92,
+      maxLife: 0.92,
+    });
+  }
+
+  getPopScale(tx, ty) {
+    const anim = this.popAnims.get(`${tx},${ty}`);
+    if (!anim) return 1;
+    const u = Math.min(1, anim.t / anim.dur);
+    if (u < 0.35) {
+      // Quick squash down to 0.85
+      const k = u / 0.35;
+      return 1.0 - 0.15 * Math.sin(k * Math.PI * 0.5);
+    } else if (u < 0.72) {
+      // Spring bounce overshoot up to 1.09
+      const k = (u - 0.35) / 0.37;
+      return 0.85 + 0.24 * Math.sin(k * Math.PI * 0.5);
+    } else {
+      // Settle smoothly back to 1.0
+      const k = (u - 0.72) / 0.28;
+      return 1.09 - 0.09 * k;
+    }
   }
 
   getSmoothXY(key, x, y, dt) {
@@ -369,6 +409,16 @@ export class GameRenderer {
     for (let i = this.arcs.length - 1; i >= 0; i--) {
       this.arcs[i].life -= dt;
       if (this.arcs[i].life <= 0) this.arcs.splice(i, 1);
+    }
+    for (const [k, anim] of this.popAnims.entries()) {
+      anim.t += dt;
+      if (anim.t >= anim.dur) this.popAnims.delete(k);
+    }
+    for (let i = this.incomeFloaters.length - 1; i >= 0; i--) {
+      const inf = this.incomeFloaters[i];
+      inf.life -= dt;
+      inf.y -= 26 * dt;
+      if (inf.life <= 0) this.incomeFloaters.splice(i, 1);
     }
 
     if (this.cam.lockedToPlayer && state) {
@@ -614,6 +664,54 @@ export class GameRenderer {
       ctx.restore();
     }
 
+    // Production floating coin/bolt popups (top-right of bed/mine/console)
+    for (const inf of this.incomeFloaters) {
+      if (inf.x < visL || inf.x > visR || inf.y < visT || inf.y > visB) continue;
+      const p = inf.life / inf.maxLife;
+      const alpha = p < 0.28 ? (p / 0.28) : 1;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.translate(inf.x, inf.y);
+
+      const isGold = inf.kind === 'gold';
+      const label = `+${inf.amt}`;
+      ctx.font = '700 11.5px "Inter", "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'left';
+
+      // Crisp vector coin or electric bolt icon (zero emoji)
+      if (isGold) {
+        ctx.fillStyle = '#eab308';
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(-5, -4, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#854d0e';
+        ctx.fillRect(-5.8, -6.4, 1.6, 4.8);
+      } else {
+        ctx.fillStyle = '#60a5fa';
+        ctx.strokeStyle = '#dbeafe';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(-4, -9.5);
+        ctx.lineTo(-8.5, -3.5);
+        ctx.lineTo(-5.2, -3.5);
+        ctx.lineTo(-6.5, 1.2);
+        ctx.lineTo(-1.2, -5.0);
+        ctx.lineTo(-4.4, -5.0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = 'rgba(8, 10, 14, 0.9)';
+      ctx.fillText(label, 3, 0.5);
+      ctx.fillStyle = isGold ? '#fde047' : '#93c5fd';
+      ctx.fillText(label, 2, -0.5);
+      ctx.restore();
+    }
+
     ctx.restore();
 
     // 10. Top-Right Minimap
@@ -782,15 +880,22 @@ export class GameRenderer {
     const spriteKey = getBedSpriteKey(rState.bedLv);
     const img = this.images[spriteKey] || this.images.bed;
 
+    const popScale = this.getPopScale(bx, by);
+    const owner = rState.ownerId ? state.sleepers.find(s => s.id === rState.ownerId) : null;
+
     ctx.save();
+    ctx.save();
+    if (popScale !== 1) {
+      ctx.translate(px + TILE_SIZE / 2, py + TILE_SIZE / 2);
+      ctx.scale(popScale, popScale);
+      ctx.translate(-(px + TILE_SIZE / 2), -(py + TILE_SIZE / 2));
+    }
     if (img) {
       ctx.drawImage(img, px - 2, py - 2, TILE_SIZE + 4, TILE_SIZE + 4);
     } else {
       ctx.fillStyle = '#6b655c';
       ctx.fillRect(px + 6, py + 4, TILE_SIZE - 12, TILE_SIZE - 8);
     }
-
-    const owner = rState.ownerId ? state.sleepers.find(s => s.id === rState.ownerId) : null;
     if (owner && owner.alive && owner.state === 'sleeping') {
       const sbImg = this.images.sleeper_bed;
       if (sbImg) {
@@ -801,6 +906,10 @@ export class GameRenderer {
         ctx.arc(px + TILE_SIZE / 2, py + 17, 8.5, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+    ctx.restore();
+
+    if (owner && owner.alive && owner.state === 'sleeping') {
 
       if (canUpgrade) {
         this.drawUpgradeFrame(ctx, px, py, upPulse);
@@ -824,8 +933,12 @@ export class GameRenderer {
     const spriteKey = getBuildingSpriteKey(b.type, b.lv);
     const img = this.images[spriteKey] || this.images[b.type];
 
+    const popScale = (b.type === 'mine' || b.type === 'console') ? this.getPopScale(b.tx, b.ty) : 1;
     ctx.save();
     ctx.translate(cx, cy);
+    if (popScale !== 1) {
+      ctx.scale(popScale, popScale);
+    }
     if (b.type === 'turret') {
       ctx.rotate(b.angle);
     }
@@ -945,7 +1058,7 @@ export class GameRenderer {
 
     const spriteKey = getHunterSpriteKey(h.lv);
     const img = this.images[spriteKey] || this.images.hunter;
-    const angleOffset = spriteKey === 'hunter_3' ? Math.PI / 2 : -Math.PI / 2;
+    const angleOffset = -Math.PI / 2;
 
     ctx.save();
     ctx.rotate(h.facing + angleOffset);

@@ -187,7 +187,7 @@ html, body {
   padding: 0;
   background:
     linear-gradient(180deg, rgba(11, 13, 16, 0.84) 0%, rgba(12, 14, 17, 0.94) 55%, rgba(10, 12, 15, 0.98) 100%),
-    url('/assets/floor_hall.jpg?v=20261227-2') center/260px repeat;
+    url('/assets/floor_hall.jpg?v=20261227-3') center/260px repeat;
 }
 
 .lobby-header {
@@ -342,7 +342,7 @@ html, body {
   padding: 0;
   background:
     linear-gradient(180deg, rgba(11, 13, 16, 0.88) 0%, rgba(12, 14, 17, 0.96) 100%),
-    url('/assets/floor_hall.jpg?v=20261227-2') center/260px repeat;
+    url('/assets/floor_hall.jpg?v=20261227-3') center/260px repeat;
 }
 
 .pool-header {
@@ -613,30 +613,35 @@ html, body {
 }
 .badge.hunter { background: var(--crimson-dark); border-color: var(--crimson); color: #f9eaea; }
 
-/* ---- Top-Left Enlarged Status Panel ---- */
+/* ---- Top-Left Modern Frosted-Glass Status Panel ---- */
 .hud-status-card {
   pointer-events: auto;
-  width: 288px;
-  background: rgba(16, 19, 25, 0.94);
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  padding: 11px 13px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
+  width: 306px;
+  background: rgba(15, 19, 27, 0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 14px;
+  padding: 12px 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 10px;
 }
 
 .status-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
 .status-room-tag {
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--text-muted);
+  color: #cbd5e1;
+  letter-spacing: 0.02em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -645,7 +650,7 @@ html, body {
 .status-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
 }
 
 .status-res-grid {
@@ -655,78 +660,108 @@ html, body {
 }
 
 .res-box {
-  background: rgba(10, 12, 16, 0.78);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 7px 10px;
+  position: relative;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  padding: 8px 11px 9px 13px;
+  overflow: hidden;
 }
-.res-box.res-gold { border-color: rgba(200, 162, 88, 0.42); }
-.res-box.res-power { border-color: rgba(96, 152, 212, 0.40); }
+.res-box::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+}
+.res-box.res-gold::before { background: #eab308; }
+.res-box.res-power::before { background: #60a5fa; }
 
-.res-lbl {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-dim);
-  letter-spacing: 0.06em;
-  margin-bottom: 2px;
-}
-.res-val-row {
+.res-top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 4px;
-  font-variant-numeric: tabular-nums;
+  margin-bottom: 4px;
 }
-.res-box strong {
-  font-size: 20px;
+.res-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  letter-spacing: 0.04em;
+}
+.res-ico {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+.res-box.res-gold .res-ico { color: #eab308; }
+.res-box.res-power .res-ico { color: #60a5fa; }
+
+.res-num {
+  display: block;
+  font-size: 22px;
   font-weight: 700;
   line-height: 1.1;
-  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: #f8fafc;
 }
-.res-box.res-gold strong { color: #ebd08c; }
-.res-box.res-power strong { color: #9ec8f2; }
+.res-box.res-gold .res-num { color: #fde68a; }
+.res-box.res-power .res-num { color: #bfdbfe; }
+
 .res-rate {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
-  color: var(--text-muted);
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.07);
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-variant-numeric: tabular-nums;
 }
 
 .door-hp-box {
-  background: rgba(10, 12, 16, 0.78);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 7px 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  padding: 8px 11px;
 }
 .door-hp-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 5px;
+  margin-bottom: 6px;
 }
 .door-hp-lbl {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  color: var(--text-muted);
+  color: #94a3b8;
+  letter-spacing: 0.03em;
 }
 .door-hp-val {
   font-size: 13px;
   font-weight: 700;
-  color: var(--text-main);
+  color: #f1f5f9;
   font-variant-numeric: tabular-nums;
 }
 .door-hp-track {
   width: 100%;
-  height: 8px;
-  background: rgba(34, 40, 50, 0.9);
-  border-radius: 4px;
+  height: 7px;
+  background: rgba(15, 23, 42, 0.85);
+  border-radius: 99px;
   overflow: hidden;
 }
 .door-hp-fill {
   height: 100%;
-  background: #34d399;
-  border-radius: 4px;
-  transition: width 0.14s ease, background-color 0.2s ease;
+  background: linear-gradient(90deg, #10b981 0%, #34d399 100%);
+  border-radius: 99px;
+  transition: width 0.14s ease, background 0.2s ease;
 }
 .door-hp-fill.warn { background: #e0a84b; }
 .door-hp-fill.danger { background: #d64c4c; }
