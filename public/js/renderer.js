@@ -1,90 +1,108 @@
 import {
   TILE_SIZE, MAP_COLS, MAP_ROWS, WORLD_W, WORLD_H,
-  T_HALL, T_WALL, T_ROOM, T_DOOR, T_BED, T_HEAL,
-  ROOM_DEFS, HUNTER_SPAWNS, DOOR_LEVELS, TURRET_LEVELS, HUNTER_DROP_DEFS,
+  T_WALL,
+  ROOM_DEFS, HUNTER_SPAWNS,
+  BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
+  HUNTER_DROP_DEFS,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   createMapGrid,
-} from './constants.js?v=20261227-1';
+} from './constants.js?v=20261227-2';
+
+const VER = '20261227-2';
+const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
-  sleeper: '/assets/sleeper.png?v=20261227-1',
-  sleeper_bed: '/assets/sleeper_bed.png?v=20261227-1',
-  hunter: '/assets/hunter.png?v=20261227-1',
-  hunter_2: '/assets/hunter_2.png?v=20261227-1',
-  hunter_3: '/assets/hunter_3.png?v=20261227-1',
-  minion: '/assets/minion.png?v=20261227-1',
+  sleeper: V('/assets/sleeper.png'),
+  sleeper_bed: V('/assets/sleeper_bed.png'),
+  hunter: V('/assets/hunter.png'),
+  hunter_2: V('/assets/hunter_2.png'),
+  hunter_3: V('/assets/hunter_3.png'),
+  minion: V('/assets/minion.png'),
   // Beds (6 independent upgrade models)
-  bed: '/assets/bed.png?v=20261227-1',
-  bed_2: '/assets/bed_2.png?v=20261227-1',
-  bed_3: '/assets/bed_3.png?v=20261227-1',
-  bed_4: '/assets/bed_4.png?v=20261227-1',
-  bed_5: '/assets/bed_5.png?v=20261227-1',
-  bed_6: '/assets/bed_6.png?v=20261227-1',
+  bed: V('/assets/bed.png'),
+  bed_2: V('/assets/bed_2.png'),
+  bed_3: V('/assets/bed_3.png'),
+  bed_4: V('/assets/bed_4.png'),
+  bed_5: V('/assets/bed_5.png'),
+  bed_6: V('/assets/bed_6.png'),
   // Doors (5 independent upgrade models)
-  door_1: '/assets/door_1.png?v=20261227-1',
-  door_2: '/assets/door_2.png?v=20261227-1',
-  door_3: '/assets/door_3.png?v=20261227-1',
-  door_4: '/assets/door_4.png?v=20261227-1',
-  door_5: '/assets/door_5.png?v=20261227-1',
+  door_1: V('/assets/door_1.png'),
+  door_2: V('/assets/door_2.png'),
+  door_3: V('/assets/door_3.png'),
+  door_4: V('/assets/door_4.png'),
+  door_5: V('/assets/door_5.png'),
   // Turrets (5 independent upgrade models)
-  turret: '/assets/turret.png?v=20261227-1',
-  turret_2: '/assets/turret_2.png?v=20261227-1',
-  turret_3: '/assets/turret_3.png?v=20261227-1',
-  turret_4: '/assets/turret_4.png?v=20261227-1',
-  turret_5: '/assets/turret_5.png?v=20261227-1',
+  turret: V('/assets/turret.png'),
+  turret_2: V('/assets/turret_2.png'),
+  turret_3: V('/assets/turret_3.png'),
+  turret_4: V('/assets/turret_4.png'),
+  turret_5: V('/assets/turret_5.png'),
   // Consoles (5 independent upgrade models)
-  console: '/assets/console.png?v=20261227-1',
-  console_2: '/assets/console_2.png?v=20261227-1',
-  console_3: '/assets/console_3.png?v=20261227-1',
-  console_4: '/assets/console_4.png?v=20261227-1',
-  console_5: '/assets/console_5.png?v=20261227-1',
+  console: V('/assets/console.png'),
+  console_2: V('/assets/console_2.png'),
+  console_3: V('/assets/console_3.png'),
+  console_4: V('/assets/console_4.png'),
+  console_5: V('/assets/console_5.png'),
   // Mines (4 independent upgrade models)
-  mine: '/assets/mine.png?v=20261227-1',
-  mine_2: '/assets/mine_2.png?v=20261227-1',
-  mine_3: '/assets/mine_3.png?v=20261227-1',
-  mine_4: '/assets/mine_4.png?v=20261227-1',
+  mine: V('/assets/mine.png'),
+  mine_2: V('/assets/mine_2.png'),
+  mine_3: V('/assets/mine_3.png'),
+  mine_4: V('/assets/mine_4.png'),
   // Repair Benches (2 independent upgrade models)
-  repair: '/assets/repair.png?v=20261227-1',
-  repair_2: '/assets/repair_2.png?v=20261227-1',
-  // High-Tech, Black-Tech, Honey Badger Workshop & Lucky Grave (12 independent models)
-  talisman: '/assets/talisman.png?v=20261227-1',
-  fridge: '/assets/fridge.png?v=20261227-1',
-  shield: '/assets/shield.png?v=20261227-1',
-  atm: '/assets/atm.png?v=20261227-1',
-  trap: '/assets/trap.png?v=20261227-1',
-  spikes: '/assets/spikes.png?v=20261227-1',
-  guillotine: '/assets/guillotine.png?v=20261227-1',
-  watchtower: '/assets/watchtower.png?v=20261227-1',
-  accelerator: '/assets/accelerator.png?v=20261227-1',
-  coil: '/assets/coil.png?v=20261227-1',
-  mystery_box: '/assets/mystery_box.png?v=20261227-1',
-  grave: '/assets/grave.png?v=20261227-1',
+  repair: V('/assets/repair.png'),
+  repair_2: V('/assets/repair_2.png'),
+  // High-Tech, Black-Tech, Workshop & Lucky Grave (12 independent models)
+  talisman: V('/assets/talisman.png'),
+  fridge: V('/assets/fridge.png'),
+  shield: V('/assets/shield.png'),
+  atm: V('/assets/atm.png'),
+  trap: V('/assets/trap.png'),
+  spikes: V('/assets/spikes.png'),
+  guillotine: V('/assets/guillotine.png'),
+  watchtower: V('/assets/watchtower.png'),
+  accelerator: V('/assets/accelerator.png'),
+  coil: V('/assets/coil.png'),
+  mystery_box: V('/assets/mystery_box.png'),
+  grave: V('/assets/grave.png'),
   // Hunter hallway equipment drops (6 independent models)
-  drop_axe: '/assets/drop_axe.png?v=20261227-1',
-  drop_amulet: '/assets/drop_amulet.png?v=20261227-1',
-  drop_armor: '/assets/drop_armor.png?v=20261227-1',
-  drop_hourglass: '/assets/drop_hourglass.png?v=20261227-1',
-  drop_book: '/assets/drop_book.png?v=20261227-1',
-  drop_boots: '/assets/drop_boots.png?v=20261227-1',
+  drop_axe: V('/assets/drop_axe.png'),
+  drop_amulet: V('/assets/drop_amulet.png'),
+  drop_armor: V('/assets/drop_armor.png'),
+  drop_hourglass: V('/assets/drop_hourglass.png'),
+  drop_book: V('/assets/drop_book.png'),
+  drop_boots: V('/assets/drop_boots.png'),
   // Seamless floors & walls
-  floor_room: '/assets/floor_room.jpg?v=20261227-1',
-  floor_hall: '/assets/floor_hall.jpg?v=20261227-1',
-  wall: '/assets/wall.jpg?v=20261227-1',
+  floor_room: V('/assets/floor_room.jpg'),
+  floor_hall: V('/assets/floor_hall.jpg'),
+  wall: V('/assets/wall.jpg'),
   // Map zones, broken door & projectiles
-  heal_zone: '/assets/heal_zone.png?v=20261227-1',
-  door_broken: '/assets/door_broken.png?v=20261227-1',
-  proj_1: '/assets/proj_1.png?v=20261227-1',
-  proj_2: '/assets/proj_2.png?v=20261227-1',
+  heal_zone: V('/assets/heal_zone.png'),
+  door_broken: V('/assets/door_broken.png'),
+  proj_1: V('/assets/proj_1.png'),
+  proj_2: V('/assets/proj_2.png'),
 };
+
+const STATIC_MAP_KEYS = new Set(['floor_room', 'floor_hall', 'wall', 'heal_zone']);
 
 export class GameRenderer {
   constructor(canvas) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d', { alpha: false });
+    this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
     this.grid = createMapGrid();
     this.images = {};
-    this.patterns = {};
     this.loaded = false;
+
+    this.vw = window.innerWidth;
+    this.vh = window.innerHeight;
+    this.dpr = 1;
+
+    // Offscreen pre-rendered static map (hallway + room floors + 350+ walls + 4 heal zones)
+    // Drawn as ONE single blit per frame for rock-solid 120fps
+    this.staticMapCanvas = document.createElement('canvas');
+    this.staticMapCanvas.width = WORLD_W;
+    this.staticMapCanvas.height = WORLD_H;
+    this.staticMapCtx = this.staticMapCanvas.getContext('2d', { alpha: false });
+    this.staticMapDirty = true;
 
     this.cam = {
       x: WORLD_W / 2,
@@ -96,10 +114,10 @@ export class GameRenderer {
     this.floaters = [];
     this.shockwaves = [];
     this.arcs = [];
-    // Smooth high-refresh (up to 120fps) entity interpolation cache
     this.smoothPos = new Map();
-    this.vigCache = { w: 0, h: 0, grad: null };
+
     this.loadAssets();
+    this.resize();
   }
 
   loadAssets() {
@@ -107,16 +125,106 @@ export class GameRenderer {
     let done = 0;
     for (const [key, src] of entries) {
       const img = new Image();
+      img.decoding = 'async';
       img.onload = () => {
         this.images[key] = img;
-        if (key === 'floor_room' || key === 'floor_hall' || key === 'wall') {
-          this.patterns[key] = this.ctx.createPattern(img, 'repeat');
+        if (STATIC_MAP_KEYS.has(key)) {
+          this.staticMapDirty = true;
         }
         done++;
         if (done === entries.length) this.loaded = true;
       };
       img.src = src;
     }
+  }
+
+  rebuildStaticMap() {
+    const ctx = this.staticMapCtx;
+    ctx.fillStyle = '#0b0d10';
+    ctx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+    // 1. Hallway floor base
+    if (this.images.floor_hall) {
+      const pat = ctx.createPattern(this.images.floor_hall, 'repeat');
+      if (pat) {
+        ctx.fillStyle = pat;
+        ctx.fillRect(TILE_SIZE, TILE_SIZE, WORLD_W - TILE_SIZE * 2, WORLD_H - TILE_SIZE * 2);
+      }
+      ctx.fillStyle = 'rgba(10, 13, 18, 0.36)';
+      ctx.fillRect(TILE_SIZE, TILE_SIZE, WORLD_W - TILE_SIZE * 2, WORLD_H - TILE_SIZE * 2);
+    } else {
+      ctx.fillStyle = '#1a1e24';
+      ctx.fillRect(TILE_SIZE, TILE_SIZE, WORLD_W - TILE_SIZE * 2, WORLD_H - TILE_SIZE * 2);
+    }
+
+    // 2. Central sleeper spawn plaza markings
+    ctx.save();
+    ctx.strokeStyle = 'rgba(200, 162, 88, 0.24)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(15 * TILE_SIZE, 10 * TILE_SIZE, 6 * TILE_SIZE, 6 * TILE_SIZE);
+    ctx.fillStyle = 'rgba(200, 162, 88, 0.05)';
+    ctx.fillRect(15 * TILE_SIZE, 10 * TILE_SIZE, 6 * TILE_SIZE, 6 * TILE_SIZE);
+    ctx.fillStyle = 'rgba(200, 162, 88, 0.38)';
+    ctx.font = '600 12px "Noto Sans TC", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('宿舍中庭集合點', 18 * TILE_SIZE, 10 * TILE_SIZE - 8);
+    ctx.restore();
+
+    // 3. Hunter 4 edge spawn & healing zones
+    const hzImg = this.images.heal_zone;
+    for (const sp of HUNTER_SPAWNS) {
+      const sx = sp.tx * TILE_SIZE;
+      const sy = sp.ty * TILE_SIZE;
+      ctx.save();
+      if (hzImg) {
+        ctx.drawImage(hzImg, sx - 2, sy - 2, TILE_SIZE * 2 + 4, TILE_SIZE + 4);
+      } else {
+        ctx.fillStyle = 'rgba(120, 44, 44, 0.22)';
+        ctx.fillRect(sx, sy, TILE_SIZE * 2, TILE_SIZE);
+      }
+      ctx.fillStyle = 'rgba(10, 12, 16, 0.76)';
+      ctx.fillRect(sx + 10, sy + TILE_SIZE - 16, TILE_SIZE * 2 - 20, 14);
+      ctx.fillStyle = 'rgba(235, 195, 195, 0.94)';
+      ctx.font = '600 10.5px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(sp.name + ' (回血)', sx + TILE_SIZE, sy + TILE_SIZE - 5);
+      ctx.restore();
+    }
+
+    // 4. Dormitory room floors
+    const roomPat = this.images.floor_room ? ctx.createPattern(this.images.floor_room, 'repeat') : null;
+    for (const def of ROOM_DEFS) {
+      const rx = def.x * TILE_SIZE;
+      const ry = def.y * TILE_SIZE;
+      const rw = def.w * TILE_SIZE;
+      const rh = def.h * TILE_SIZE;
+      ctx.fillStyle = roomPat || '#33363b';
+      ctx.fillRect(rx, ry, rw, rh);
+    }
+
+    // 5. All walls baked once
+    const wallImg = this.images.wall;
+    ctx.strokeStyle = 'rgba(10, 13, 18, 0.72)';
+    ctx.lineWidth = 1;
+    for (let y = 0; y < MAP_ROWS; y++) {
+      for (let x = 0; x < MAP_COLS; x++) {
+        if (this.grid[y][x] === T_WALL) {
+          const px = x * TILE_SIZE;
+          const py = y * TILE_SIZE;
+          if (wallImg) {
+            ctx.drawImage(wallImg, px, py, TILE_SIZE, TILE_SIZE);
+            ctx.fillStyle = 'rgba(10, 14, 20, 0.22)';
+            ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+          } else {
+            ctx.fillStyle = '#252a31';
+            ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+          }
+          ctx.strokeRect(px + 0.5, py + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
+        }
+      }
+    }
+
+    this.staticMapDirty = false;
   }
 
   resetSmooth() {
@@ -135,7 +243,7 @@ export class GameRenderer {
     if (dx * dx + dy * dy > 0.25) {
       cur.angle = Math.atan2(dy, dx);
     }
-    const alpha = Math.min(1, dt * 22);
+    const alpha = 1 - Math.exp(-28 * dt);
     cur.x += dx * alpha;
     cur.y += dy * alpha;
     return cur;
@@ -154,11 +262,16 @@ export class GameRenderer {
   }
 
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = this.canvas.clientWidth;
-    const h = this.canvas.clientHeight;
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    if (w <= 0 || h <= 0) return;
+    const maxDpr = w <= 1024 ? 1.5 : 2;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     const cw = Math.floor(w * dpr);
     const ch = Math.floor(h * dpr);
+    this.vw = w;
+    this.vh = h;
+    this.dpr = dpr;
     if (this.canvas.width !== cw || this.canvas.height !== ch) {
       this.canvas.width = cw;
       this.canvas.height = ch;
@@ -167,24 +280,79 @@ export class GameRenderer {
   }
 
   screenToWorld(sx, sy) {
-    const w = this.canvas.clientWidth;
-    const h = this.canvas.clientHeight;
     return {
-      x: (sx - w / 2) / this.cam.zoom + this.cam.x,
-      y: (sy - h / 2) / this.cam.zoom + this.cam.y,
+      x: (sx - this.vw / 2) / this.cam.zoom + this.cam.x,
+      y: (sy - this.vh / 2) / this.cam.zoom + this.cam.y,
     };
   }
 
   centerOn(wx, wy) {
-    this.cam.x = wx;
-    this.cam.y = wy;
+    this.cam.x = Math.max(0, Math.min(WORLD_W, wx));
+    this.cam.y = Math.max(0, Math.min(WORLD_H, wy));
+  }
+
+  canUpgradeBuilding(b, me, room) {
+    let table = null;
+    if (b.type === 'turret') table = TURRET_LEVELS;
+    else if (b.type === 'console') table = CONSOLE_LEVELS;
+    else if (b.type === 'mine') table = MINE_LEVELS;
+    else if (b.type === 'repair') table = REPAIR_LEVELS;
+    else return false;
+
+    const next = table[b.lv + 1];
+    if (!next) return false;
+    if (next.reqBed && room.bedLv < next.reqBed) return false;
+    return me.gold >= (next.costGold || 0) && me.power >= (next.costPower || 0);
+  }
+
+  canUpgradeBed(me, room) {
+    const next = BED_LEVELS[room.bedLv + 1];
+    if (!next) return false;
+    if (room.doorLv < next.reqDoor) return false;
+    return me.gold >= next.costGold && me.power >= next.costPower;
+  }
+
+  canUpgradeDoor(me, room) {
+    if (room.doorBroken || !room.doorClosed) return false;
+    const next = DOOR_LEVELS[room.doorLv + 1];
+    if (!next) return false;
+    return me.gold >= next.costGold && me.power >= next.costPower;
+  }
+
+  drawUpgradeFrame(ctx, px, py, pulse) {
+    ctx.save();
+    ctx.fillStyle = `rgba(52, 211, 153, ${0.10 + 0.06 * pulse})`;
+    ctx.fillRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+
+    ctx.strokeStyle = `rgba(52, 211, 153, ${0.72 + 0.26 * pulse})`;
+    ctx.lineWidth = 2.4;
+    ctx.strokeRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+
+    // Crisp corner brackets
+    const c = 10;
+    ctx.strokeStyle = '#6ee7b7';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    // TL
+    ctx.moveTo(px + 2, py + 2 + c); ctx.lineTo(px + 2, py + 2); ctx.lineTo(px + 2 + c, py + 2);
+    // TR
+    ctx.moveTo(px + TILE_SIZE - 2 - c, py + 2); ctx.lineTo(px + TILE_SIZE - 2, py + 2); ctx.lineTo(px + TILE_SIZE - 2, py + 2 + c);
+    // BL
+    ctx.moveTo(px + 2, py + TILE_SIZE - 2 - c); ctx.lineTo(px + 2, py + TILE_SIZE - 2); ctx.lineTo(px + 2 + c, py + TILE_SIZE - 2);
+    // BR
+    ctx.moveTo(px + TILE_SIZE - 2 - c, py + TILE_SIZE - 2); ctx.lineTo(px + TILE_SIZE - 2, py + TILE_SIZE - 2); ctx.lineTo(px + TILE_SIZE - 2, py + TILE_SIZE - 2 - c);
+    ctx.stroke();
+    ctx.restore();
   }
 
   render(state, myPlayerId, myRole, dt) {
-    this.resize();
+    if (this.staticMapDirty) {
+      this.rebuildStaticMap();
+    }
+
     const ctx = this.ctx;
-    const vw = this.canvas.clientWidth;
-    const vh = this.canvas.clientHeight;
+    const vw = this.vw;
+    const vh = this.vh;
 
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i];
@@ -215,7 +383,7 @@ export class GameRenderer {
       }
       if (target && key) {
         const sp = this.getSmoothXY(key, target.x, target.y, dt);
-        const camAlpha = Math.min(1, dt * 10);
+        const camAlpha = 1 - Math.exp(-16 * dt);
         this.cam.x += (sp.x - this.cam.x) * camAlpha;
         this.cam.y += (sp.y - this.cam.y) * camAlpha;
       }
@@ -229,116 +397,80 @@ export class GameRenderer {
 
     if (!state) return;
 
+    const zoom = this.cam.zoom;
+    const halfW = (vw / 2) / zoom;
+    const halfH = (vh / 2) / zoom;
+    const visL = this.cam.x - halfW - 72;
+    const visR = this.cam.x + halfW + 72;
+    const visT = this.cam.y - halfH - 72;
+    const visB = this.cam.y + halfH + 72;
+
     ctx.save();
     ctx.translate(vw / 2, vh / 2);
-    ctx.scale(this.cam.zoom, this.cam.zoom);
+    ctx.scale(zoom, zoom);
     ctx.translate(-this.cam.x, -this.cam.y);
 
-    // 1. Hallway floor base
-    if (this.patterns.floor_hall) {
-      ctx.fillStyle = this.patterns.floor_hall;
-      ctx.fillRect(TILE_SIZE, TILE_SIZE, WORLD_W - TILE_SIZE * 2, WORLD_H - TILE_SIZE * 2);
-      ctx.fillStyle = 'rgba(10, 13, 18, 0.42)';
-      ctx.fillRect(TILE_SIZE, TILE_SIZE, WORLD_W - TILE_SIZE * 2, WORLD_H - TILE_SIZE * 2);
-    } else {
-      ctx.fillStyle = '#1a1e24';
-      ctx.fillRect(TILE_SIZE, TILE_SIZE, WORLD_W - TILE_SIZE * 2, WORLD_H - TILE_SIZE * 2);
+    // 1. Single fast GPU blit of the visible slice of the pre-rendered static map!
+    const sx = Math.max(0, Math.floor(this.cam.x - halfW - 4));
+    const sy = Math.max(0, Math.floor(this.cam.y - halfH - 4));
+    const ex = Math.min(WORLD_W, Math.ceil(this.cam.x + halfW + 4));
+    const ey = Math.min(WORLD_H, Math.ceil(this.cam.y + halfH + 4));
+    const sw = ex - sx;
+    const sh = ey - sy;
+    if (sw > 0 && sh > 0) {
+      ctx.drawImage(this.staticMapCanvas, sx, sy, sw, sh, sx, sy, sw, sh);
     }
 
-    // 2. Central sleeper spawn plaza markings
-    ctx.save();
-    ctx.strokeStyle = 'rgba(200, 162, 88, 0.22)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(15 * TILE_SIZE, 10 * TILE_SIZE, 6 * TILE_SIZE, 6 * TILE_SIZE);
-    ctx.fillStyle = 'rgba(200, 162, 88, 0.05)';
-    ctx.fillRect(15 * TILE_SIZE, 10 * TILE_SIZE, 6 * TILE_SIZE, 6 * TILE_SIZE);
-    ctx.fillStyle = 'rgba(200, 162, 88, 0.35)';
-    ctx.font = '600 12px "Noto Sans TC", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('宿舍中庭集合點', 18 * TILE_SIZE, 10 * TILE_SIZE - 8);
-    ctx.restore();
-
-    // 3. Hunter 4 edge spawn & healing zones
-    for (const sp of HUNTER_SPAWNS) {
-      const sx = sp.tx * TILE_SIZE;
-      const sy = sp.ty * TILE_SIZE;
-      const isCurrentSpawn = state.hunter.spawnIdx === sp.id;
-      ctx.save();
-      const hzImg = this.images.heal_zone;
-      if (hzImg) {
-        ctx.globalAlpha = isCurrentSpawn && state.hunter.locked ? 0.96 : 0.82;
-        ctx.drawImage(hzImg, sx - 2, sy - 2, TILE_SIZE * 2 + 4, TILE_SIZE + 4);
-        ctx.globalAlpha = 1;
-      } else {
-        ctx.fillStyle = isCurrentSpawn && state.hunter.locked
-          ? 'rgba(158, 48, 48, 0.30)'
-          : 'rgba(120, 44, 44, 0.18)';
-        ctx.fillRect(sx, sy, TILE_SIZE * 2, TILE_SIZE);
-      }
-      ctx.fillStyle = 'rgba(10, 12, 16, 0.72)';
-      ctx.fillRect(sx + 10, sy + TILE_SIZE - 16, TILE_SIZE * 2 - 20, 14);
-      ctx.fillStyle = 'rgba(235, 195, 195, 0.92)';
-      ctx.font = '600 10.5px "Noto Sans TC", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(sp.name + ' (回血)', sx + TILE_SIZE, sy + TILE_SIZE - 5);
-      ctx.restore();
-    }
-
-    // 4. Dormitory Rooms
+    // 2. Dynamic room overlays, grid, selection & labels (viewport culled)
     const mySleeper = state.sleepers.find(s => s.id === myPlayerId);
+    const showUpgradeHighlights = !!(mySleeper && mySleeper.alive && mySleeper.state === 'sleeping');
+    const upPulse = 0.5 + 0.5 * Math.sin(state.elapsed * 4.5);
+
     for (const rState of state.rooms) {
       const def = ROOM_DEFS[rState.id];
       const rx = def.x * TILE_SIZE;
       const ry = def.y * TILE_SIZE;
       const rw = def.w * TILE_SIZE;
       const rh = def.h * TILE_SIZE;
+      if (rx + rw < visL || rx > visR || ry + rh < visT || ry > visB) continue;
+
       const isMine = mySleeper && mySleeper.roomId === rState.id;
 
-      if (this.patterns.floor_room) {
-        ctx.fillStyle = this.patterns.floor_room;
-        ctx.fillRect(rx, ry, rw, rh);
-      } else {
-        ctx.fillStyle = '#33363b';
-        ctx.fillRect(rx, ry, rw, rh);
-      }
-
       if (rState.ownerId) {
-        ctx.fillStyle = isMine ? 'rgba(218, 178, 102, 0.14)' : 'rgba(195, 165, 110, 0.08)';
+        ctx.fillStyle = isMine ? 'rgba(218, 178, 102, 0.12)' : 'rgba(195, 165, 110, 0.06)';
         ctx.fillRect(rx, ry, rw, rh);
       } else {
-        ctx.fillStyle = 'rgba(10, 12, 16, 0.36)';
+        ctx.fillStyle = 'rgba(10, 12, 16, 0.34)';
         ctx.fillRect(rx, ry, rw, rh);
       }
 
       if (rState.overdriveTimer > 0) {
-        ctx.save();
         ctx.strokeStyle = 'rgba(216, 175, 88, 0.78)';
         ctx.lineWidth = 3;
         ctx.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
-        ctx.restore();
       }
 
       if (isMine && mySleeper.state === 'sleeping') {
-        ctx.strokeStyle = 'rgba(200, 162, 88, 0.24)';
+        ctx.strokeStyle = 'rgba(200, 162, 88, 0.22)';
         ctx.lineWidth = 1;
+        ctx.beginPath();
         for (let gx = def.x; gx <= def.x + def.w; gx++) {
-          ctx.beginPath();
           ctx.moveTo(gx * TILE_SIZE, ry);
           ctx.lineTo(gx * TILE_SIZE, ry + rh);
-          ctx.stroke();
         }
         for (let gy = def.y; gy <= def.y + def.h; gy++) {
-          ctx.beginPath();
           ctx.moveTo(rx, gy * TILE_SIZE);
           ctx.lineTo(rx + rw, gy * TILE_SIZE);
-          ctx.stroke();
         }
+        ctx.stroke();
       }
 
       if (this.selectedTile && isMine) {
         const stx = this.selectedTile.tx;
         const sty = this.selectedTile.ty;
-        if (stx >= def.x && stx < def.x + def.w && sty >= def.y && sty < def.y + def.h) {
+        const isSelDoor = stx === def.door[0] && sty === def.door[1];
+        const isSelInRoom = stx >= def.x && stx < def.x + def.w && sty >= def.y && sty < def.y + def.h;
+        if (isSelDoor || isSelInRoom) {
           ctx.fillStyle = 'rgba(200, 162, 88, 0.22)';
           ctx.fillRect(stx * TILE_SIZE, sty * TILE_SIZE, TILE_SIZE, TILE_SIZE);
           ctx.strokeStyle = '#d4af64';
@@ -375,54 +507,43 @@ export class GameRenderer {
       ctx.fillText(label, rx + 6, ry + 14);
     }
 
-    // 5. Walls (modern concrete wall texture)
-    const wallImg = this.images.wall;
-    ctx.strokeStyle = 'rgba(10, 13, 18, 0.75)';
-    ctx.lineWidth = 1;
-    for (let y = 0; y < MAP_ROWS; y++) {
-      for (let x = 0; x < MAP_COLS; x++) {
-        if (this.grid[y][x] === T_WALL) {
-          const px = x * TILE_SIZE;
-          const py = y * TILE_SIZE;
-          if (wallImg) {
-            ctx.drawImage(wallImg, px, py, TILE_SIZE, TILE_SIZE);
-            ctx.fillStyle = 'rgba(10, 14, 20, 0.24)';
-            ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-          } else {
-            ctx.fillStyle = '#252a31';
-            ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-          }
-          ctx.strokeRect(px + 0.5, py + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
-        }
-      }
-    }
-
-    // 6. Hallway Hunter Equipment Drops
+    // 3. Hallway Hunter Equipment Drops
     if (state.drops && state.drops.length > 0) {
-      this.drawDrops(ctx, state.drops, state.elapsed);
+      this.drawDrops(ctx, state.drops, state.elapsed, visL, visR, visT, visB);
     }
 
-    // 7. Doors, Beds & Buildings
+    // 4. Doors, Beds & Buildings (viewport culled + green upgradeable frames)
     for (const rState of state.rooms) {
       const def = ROOM_DEFS[rState.id];
-      this.drawDoor(ctx, def, rState);
-      this.drawBed(ctx, def, rState, state);
+      const rx = (def.x - 1) * TILE_SIZE;
+      const ry = (def.y - 1) * TILE_SIZE;
+      const rw = (def.w + 2) * TILE_SIZE;
+      const rh = (def.h + 2) * TILE_SIZE;
+      if (rx + rw < visL || rx > visR || ry + rh < visT || ry > visB) continue;
+
+      const isMine = showUpgradeHighlights && mySleeper.roomId === rState.id;
+
+      this.drawDoor(ctx, def, rState, isMine && this.canUpgradeDoor(mySleeper, rState), upPulse);
+      this.drawBed(ctx, def, rState, state, isMine && this.canUpgradeBed(mySleeper, rState), upPulse);
 
       for (const b of rState.buildings) {
-        this.drawBuilding(ctx, b, rState);
+        const canUp = isMine && this.canUpgradeBuilding(b, mySleeper, rState);
+        this.drawBuilding(ctx, b, rState, canUp, upPulse);
       }
     }
 
-    // 8. Walking Sleepers (interpolated for silky 120fps)
+    // 5. Walking Sleepers
     for (const s of state.sleepers) {
       if (!s.alive || s.state !== 'walking') continue;
       const sp = this.getSmoothXY('s_' + s.id, s.x, s.y, dt);
+      if (sp.x < visL || sp.x > visR || sp.y < visT || sp.y > visB) continue;
       this.drawSleeperWalking(ctx, s, sp.x, sp.y, s.id === myPlayerId);
     }
 
-    // 9. Projectiles & Electromagnetic Coil Arcs
+    // 6. Projectiles & Electromagnetic Coil Arcs
     for (const p of state.projectiles) {
       const pp = this.getSmoothXY('p_' + p.id, p.x, p.y, dt);
+      if (pp.x < visL || pp.x > visR || pp.y < visT || pp.y > visB) continue;
       const pImg = p.lv >= 6 ? this.images.proj_2 : this.images.proj_1;
       ctx.save();
       ctx.translate(pp.x, pp.y);
@@ -455,18 +576,20 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 10. 倀鬼 Minions (independent levels + interpolated 120fps)
+    // 7. 倀鬼 Minions
     if (state.minions && state.minions.length > 0) {
-      this.drawMinions(ctx, state.minions, dt);
+      this.drawMinions(ctx, state.minions, dt, visL, visR, visT, visB);
     }
 
-    // 11. Dream Hunter (interpolated 120fps)
+    // 8. Dream Hunter
     if (state.hunter.alive) {
       const hp = this.getSmoothXY('hunter', state.hunter.x, state.hunter.y, dt);
-      this.drawHunter(ctx, state.hunter, hp.x, hp.y, state.prepTimer);
+      if (hp.x >= visL && hp.x <= visR && hp.y >= visT && hp.y <= visB) {
+        this.drawHunter(ctx, state.hunter, hp.x, hp.y, state.prepTimer);
+      }
     }
 
-    // 12. Shockwaves & Floating Combat Text
+    // 9. Shockwaves & Floating Combat Text
     for (const sw of this.shockwaves) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife);
@@ -479,6 +602,7 @@ export class GameRenderer {
     }
 
     for (const f of this.floaters) {
+      if (f.x < visL || f.x > visR || f.y < visT || f.y > visB) continue;
       ctx.save();
       ctx.globalAlpha = Math.max(0, f.life / f.maxLife);
       ctx.font = '700 13px "Noto Sans TC", sans-serif';
@@ -492,26 +616,14 @@ export class GameRenderer {
 
     ctx.restore();
 
-    // 13. Cached Subtle Vignette (zero per-frame gradient allocations for 120fps)
-    if (this.vigCache.w !== vw || this.vigCache.h !== vh || !this.vigCache.grad) {
-      const vig = ctx.createRadialGradient(
-        vw / 2, vh / 2, Math.min(vw, vh) * 0.32,
-        vw / 2, vh / 2, Math.max(vw, vh) * 0.72
-      );
-      vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(1, 'rgba(6,8,10,0.52)');
-      this.vigCache = { w: vw, h: vh, grad: vig };
-    }
-    ctx.fillStyle = this.vigCache.grad;
-    ctx.fillRect(0, 0, vw, vh);
-
-    // 14. Top-Right Minimap
+    // 10. Top-Right Minimap
     this.drawMinimap(ctx, vw, state, myPlayerId);
   }
 
-  drawDrops(ctx, drops, elapsed) {
+  drawDrops(ctx, drops, elapsed, visL, visR, visT, visB) {
     const pulse = 0.65 + 0.35 * Math.sin(elapsed * 4.0);
     for (const dr of drops) {
+      if (dr.x < visL || dr.x > visR || dr.y < visT || dr.y > visB) continue;
       const def = HUNTER_DROP_DEFS[dr.type];
       const img = def ? this.images[def.sprite] : null;
       ctx.save();
@@ -540,10 +652,11 @@ export class GameRenderer {
     }
   }
 
-  drawMinions(ctx, minions, dt) {
+  drawMinions(ctx, minions, dt, visL, visR, visT, visB) {
     const img = this.images.minion;
     for (const m of minions) {
       const mp = this.getSmoothXY('m_' + m.id, m.x, m.y, dt);
+      if (mp.x < visL || mp.x > visR || mp.y < visT || mp.y > visB) continue;
       ctx.save();
       ctx.translate(mp.x, mp.y);
 
@@ -587,7 +700,7 @@ export class GameRenderer {
     }
   }
 
-  drawDoor(ctx, def, rState) {
+  drawDoor(ctx, def, rState, canUpgrade, upPulse) {
     const [dx, dy] = def.door;
     const px = dx * TILE_SIZE;
     const py = dy * TILE_SIZE;
@@ -632,6 +745,10 @@ export class GameRenderer {
       else ctx.fillRect(px + 16, py + 2, 24, TILE_SIZE - 4);
     }
 
+    if (canUpgrade) {
+      this.drawUpgradeFrame(ctx, px, py, upPulse);
+    }
+
     if (rState.shieldTimer > 0) {
       ctx.strokeStyle = '#d4af64';
       ctx.lineWidth = 3;
@@ -658,7 +775,7 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  drawBed(ctx, def, rState, state) {
+  drawBed(ctx, def, rState, state, canUpgrade, upPulse) {
     const [bx, by] = def.bed;
     const px = bx * TILE_SIZE;
     const py = by * TILE_SIZE;
@@ -685,6 +802,10 @@ export class GameRenderer {
         ctx.fill();
       }
 
+      if (canUpgrade) {
+        this.drawUpgradeFrame(ctx, px, py, upPulse);
+      }
+
       ctx.fillStyle = 'rgba(15, 18, 22, 0.86)';
       ctx.fillRect(px + 7, py + TILE_SIZE - 15, TILE_SIZE - 14, 13);
       ctx.fillStyle = '#e4c47a';
@@ -695,7 +816,7 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  drawBuilding(ctx, b, rState) {
+  drawBuilding(ctx, b, rState, canUpgrade, upPulse) {
     const px = b.tx * TILE_SIZE;
     const py = b.ty * TILE_SIZE;
     const cx = px + TILE_SIZE / 2;
@@ -715,6 +836,10 @@ export class GameRenderer {
       ctx.fillRect(-18, -18, 36, 36);
     }
     ctx.restore();
+
+    if (canUpgrade) {
+      this.drawUpgradeFrame(ctx, px, py, upPulse);
+    }
 
     if (b.type === 'mystery_box' && rState && rState.mysteryCd <= 0) {
       ctx.save();
@@ -749,7 +874,7 @@ export class GameRenderer {
     if (['turret', 'console', 'mine', 'repair'].includes(b.type)) {
       ctx.fillStyle = 'rgba(14, 16, 20, 0.86)';
       ctx.fillRect(px + TILE_SIZE - 22, py + TILE_SIZE - 14, 20, 12);
-      ctx.fillStyle = '#dfc180';
+      ctx.fillStyle = canUpgrade ? '#6ee7b7' : '#dfc180';
       ctx.font = '700 9.5px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(`L${b.lv}`, px + TILE_SIZE - 12, py + TILE_SIZE - 5);
@@ -859,10 +984,10 @@ export class GameRenderer {
 
   drawMinimap(ctx, vw, state, myPlayerId) {
     const compact = vw < 768;
-    const mw = compact ? 124 : 172;
+    const mw = compact ? 120 : 168;
     const mh = Math.round(mw * (MAP_ROWS / MAP_COLS));
     const mx = vw - mw - (compact ? 10 : 14);
-    const my = compact ? 98 : 62;
+    const my = compact ? 92 : 62;
 
     ctx.save();
     ctx.fillStyle = 'rgba(14, 17, 21, 0.88)';

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css?v=20261227-1" />
+  <link rel="stylesheet" href="/style.css?v=20261227-2" />
 </head>
 <body>
   <!-- Screen 1: First-Entry Nickname -->
@@ -45,12 +45,12 @@
         <div class="lobby-hero-top">
           <div class="hero-emblems">
             <div class="emblem-box">
-              <img src="/assets/sleeper.png?v=20261227-1" alt="躺平者" />
+              <img src="/assets/sleeper.png?v=20261227-2" alt="躺平者" />
               <span>躺平者 × 6</span>
             </div>
             <div class="emblem-divider">VS</div>
             <div class="emblem-box emblem-hunter">
-              <img src="/assets/hunter.png?v=20261227-1" alt="獵夢者" />
+              <img src="/assets/hunter.png?v=20261227-2" alt="獵夢者" />
               <span>獵夢者 × 1</span>
             </div>
           </div>
@@ -138,13 +138,13 @@
 
       <div class="role-grid">
         <button id="role-pick-sleeper" class="role-card selected" type="button" data-role="sleeper">
-          <img src="/assets/sleeper.png?v=20261227-1" alt="躺平者" class="role-preview" />
+          <img src="/assets/sleeper.png?v=20261227-2" alt="躺平者" class="role-preview" />
           <div class="role-title">躺平者</div>
           <div class="role-desc">開局尋找宿舍上床關門，靠床鋪與礦機累積金幣與電力，建造炮台、維修台與高科技設施擊殺獵夢者。</div>
         </button>
 
         <button id="role-pick-hunter" class="role-card" type="button" data-role="hunter">
-          <img src="/assets/hunter.png?v=20261227-1" alt="獵夢者" class="role-preview" />
+          <img src="/assets/hunter.png?v=20261227-2" alt="獵夢者" class="role-preview" />
           <div class="role-title">獵夢者</div>
           <div class="role-desc">30 秒解除禁錮後於邊緣出擊，攻擊房門與擊殺宿友累積經驗升級，施放狂暴與震懾摧毀所有防線。</div>
         </button>
@@ -168,46 +168,68 @@
   <!-- Screen 4: In-Game Canvas & HUD -->
   <section id="screen-game" class="screen screen-game hidden">
     <canvas id="game-canvas"></canvas>
+    <div class="canvas-vignette"></div>
 
     <!-- Top HUD -->
     <div class="hud-top">
-      <div class="hud-group hud-left">
-        <span id="hud-role-badge" class="badge">躺平者</span>
-        <div id="hud-sleeper-stats" class="stat-row">
-          <div class="stat-pill">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5h5M9.5 14.5h5"/></svg>
-            <span id="hud-gold">0</span>
-            <small id="hud-gps">+0/s</small>
+      <!-- Top-Left Enlarged Status Panel -->
+      <div class="hud-status-card" id="hud-status-card">
+        <div class="status-head">
+          <span id="hud-role-badge" class="badge">躺平者</span>
+          <span id="hud-room-tag" class="status-room-tag">尋找空房中</span>
+        </div>
+
+        <div id="hud-sleeper-stats" class="status-body">
+          <div class="status-res-grid">
+            <div class="res-box res-gold">
+              <div class="res-lbl">金幣</div>
+              <div class="res-val-row">
+                <strong id="hud-gold">0</strong>
+                <span id="hud-gps" class="res-rate">+0/s</span>
+              </div>
+            </div>
+            <div class="res-box res-power">
+              <div class="res-lbl">電力</div>
+              <div class="res-val-row">
+                <strong id="hud-power">0</strong>
+                <span id="hud-pps" class="res-rate">+0/s</span>
+              </div>
+            </div>
           </div>
-          <div class="stat-pill">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-            <span id="hud-power">0</span>
-            <small id="hud-pps">+0/s</small>
+
+          <div class="door-hp-box">
+            <div class="door-hp-top">
+              <span class="door-hp-lbl">房門血量</span>
+              <span id="hud-door-hp" class="door-hp-val">未入房</span>
+            </div>
+            <div class="door-hp-track">
+              <div id="hud-door-bar-fill" class="door-hp-fill" style="width: 0%;"></div>
+            </div>
           </div>
         </div>
-        <div id="hud-hunter-stats" class="stat-row hidden">
-          <div class="stat-pill">
-            <span class="pill-lbl">LV</span>
-            <strong id="hud-hlv">1</strong>
+
+        <div id="hud-hunter-stats" class="status-body hidden">
+          <div class="hunter-stat-grid">
+            <div class="hstat-box"><span class="res-lbl">等級</span><strong id="hud-hlv">Lv.1</strong></div>
+            <div class="hstat-box"><span class="res-lbl">擊殺</span><strong id="hud-hkills">0 / 6</strong></div>
+            <div class="hstat-box"><span class="res-lbl">經驗</span><strong id="hud-hxp">0 / 100</strong></div>
+            <div class="hstat-box"><span class="res-lbl">狀態</span><strong id="hud-hstate">禁錮中</strong></div>
           </div>
-          <div class="stat-pill">
-            <span class="pill-lbl">血量</span>
-            <span id="hud-hhp">360/360</span>
-          </div>
-          <div class="stat-pill">
-            <span class="pill-lbl">經驗</span>
-            <span id="hud-hxp">0/100</span>
-          </div>
-          <div class="stat-pill">
-            <span class="pill-lbl">擊殺</span>
-            <span id="hud-hkills">0/6</span>
+          <div class="door-hp-box">
+            <div class="door-hp-top">
+              <span class="door-hp-lbl">獵夢者血量</span>
+              <span id="hud-hhp" class="door-hp-val">360 / 360</span>
+            </div>
+            <div class="door-hp-track">
+              <div id="hud-hhp-bar" class="door-hp-fill hunter-fill" style="width: 100%;"></div>
+            </div>
           </div>
         </div>
       </div>
 
       <div class="hud-center">
         <div id="hud-phase-banner" class="phase-banner">獵夢者蘇醒倒數 30s</div>
-        <div id="hud-alive-count" class="phase-sub">存活躺平者 6 / 6</div>
+        <div id="hud-alive-count" class="phase-sub">存活 6/6</div>
       </div>
 
       <div class="hud-group hud-right">
@@ -225,6 +247,11 @@
     <!-- Toast -->
     <div id="game-toast" class="game-toast hidden"></div>
 
+    <!-- Floating Walk/Spectate Hint (only visible while walking or dead) -->
+    <div id="hud-walk-hint" class="floating-hint hidden">
+      使用左下搖桿或 WASD 移動，進房靠近床鋪自動上床關門
+    </div>
+
     <!-- Floating-Fixed Virtual Joystick (Bottom-Left Movement Zone) -->
     <div id="joystick-zone" class="joystick-zone hidden" aria-label="移動搖桿">
       <div id="joystick-base" class="joystick-base">
@@ -233,54 +260,26 @@
       </div>
     </div>
 
-    <!-- Bottom HUD Action Bar -->
-    <div class="hud-bottom">
-      <div id="hud-walk-hint" class="action-hint hidden">
-        使用左下搖桿或 WASD 移動，進入任意空宿舍並靠近床鋪即可自動上床關門
-      </div>
+    <!-- Bottom-Right Circular Action Buttons (No Bottom Bar) -->
+    <div id="fab-sleeper" class="fab-cluster hidden">
+      <button id="act-repair-door" class="fab-btn fab-repair" type="button" title="緊急維修房門 (空白鍵)">
+        <img src="/assets/repair.png?v=20261227-2" alt="" class="fab-ico" />
+        <span class="fab-lbl">緊急維修</span>
+        <span id="lbl-repair-cd" class="fab-sub">就緒</span>
+      </button>
+    </div>
 
-      <div id="hud-sleeper-bar" class="action-bar hidden">
-        <button id="act-upgrade-bed" class="act-btn" type="button">
-          <img src="/assets/bed.png?v=20261227-1" alt="" class="act-ico" />
-          <div class="act-meta">
-            <div class="act-title">升級床鋪 <span id="lbl-bed-lv">Lv.1</span></div>
-            <div id="lbl-bed-cost" class="act-cost">25 金</div>
-          </div>
-        </button>
-        <button id="act-upgrade-door" class="act-btn" type="button">
-          <img src="/assets/door_1.png?v=20261227-1" alt="" class="act-ico" />
-          <div class="act-meta">
-            <div class="act-title">升級房門 <span id="lbl-door-lv">Lv.1</span></div>
-            <div id="lbl-door-cost" class="act-cost">16 金（滿血）</div>
-          </div>
-        </button>
-        <button id="act-repair-door" class="act-btn" type="button">
-          <img src="/assets/repair.png?v=20261227-1" alt="" class="act-ico" />
-          <div class="act-meta">
-            <div class="act-title">緊急維修</div>
-            <div id="lbl-repair-cd" class="act-cost">就緒（4秒回35%）</div>
-          </div>
-        </button>
-        <div class="act-tip">點擊房內空地建造設施 · 拖曳平移畫面 · 滾輪或 +/- 縮放</div>
-      </div>
-
-      <div id="hud-hunter-bar" class="action-bar action-bar-hunter hidden">
-        <button id="act-skill-frenzy" class="act-btn act-btn-crimson" type="button">
-          <img src="/assets/drop_axe.png?v=20261227-1" alt="" class="act-ico" />
-          <div class="act-meta">
-            <div class="act-title">猛鬼狂暴 [Q]</div>
-            <div id="lbl-frenzy-cd" class="act-cost">就緒（+85%攻速）</div>
-          </div>
-        </button>
-        <button id="act-skill-shock" class="act-btn act-btn-crimson" type="button">
-          <img src="/assets/coil.png?v=20261227-1" alt="" class="act-ico" />
-          <div class="act-meta">
-            <div class="act-title">猛鬼震懾 [E]</div>
-            <div id="lbl-shock-cd" class="act-cost">就緒（暈炮台3秒）</div>
-          </div>
-        </button>
-        <div class="act-tip">左下搖桿或 WASD 移動 · 貼近房門自動攻擊獲經驗 · 殘血回四角禁區回血</div>
-      </div>
+    <div id="fab-hunter" class="fab-cluster hidden">
+      <button id="act-skill-frenzy" class="fab-btn fab-crimson" type="button" title="猛鬼狂暴 [Q]">
+        <img src="/assets/drop_axe.png?v=20261227-2" alt="" class="fab-ico" />
+        <span class="fab-lbl">狂暴</span>
+        <span id="lbl-frenzy-cd" class="fab-sub">就緒</span>
+      </button>
+      <button id="act-skill-shock" class="fab-btn fab-crimson" type="button" title="猛鬼震懾 [E]">
+        <img src="/assets/coil.png?v=20261227-2" alt="" class="fab-ico" />
+        <span class="fab-lbl">震懾</span>
+        <span id="lbl-shock-cd" class="fab-sub">就緒</span>
+      </button>
     </div>
 
     <!-- Build / Upgrade Popover Modal -->
@@ -307,6 +306,6 @@
     </div>
   </section>
 
-  <script type="module" src="/js/app.js?v=20261227-1"></script>
+  <script type="module" src="/js/app.js?v=20261227-2"></script>
 </body>
 </html>

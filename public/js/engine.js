@@ -10,7 +10,7 @@ import {
   MYSTERY_BOX_COST, MYSTERY_BOX_CD,
   SKILL_REPAIR_CD, SKILL_FRENZY_CD, SKILL_FRENZY_DUR, SKILL_SHOCK_CD, SKILL_SHOCK_DUR,
   createMapGrid, isDoorOutsideTile,
-} from './constants.js?v=20261227-1';
+} from './constants.js?v=20261227-2';
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
@@ -137,6 +137,7 @@ export class GameEngine {
         speed: 148,
         gold: 0,
         power: 0,
+        ecoTimer: 0,
         repairCd: 0,
         inputDx: 0,
         inputDy: 0,
@@ -812,14 +813,14 @@ export class GameEngine {
       }
     }
 
-    // 4. Economy tick (every 1.0s, with Lucky Grave +20% gold bonus!)
-    this.ecoAccum += dt;
-    if (this.ecoAccum >= 1.0) {
-      this.ecoAccum -= 1.0;
-      for (const s of this.sleepers) {
-        if (!s.alive || s.state !== 'sleeping' || s.roomId === null) continue;
+    // 4. Economy tick (exact per-sleeper 1.00s cadence, with Lucky Grave +20% gold bonus!)
+    for (const s of this.sleepers) {
+      if (!s.alive || s.state !== 'sleeping' || s.roomId === null) continue;
+      s.ecoTimer = (s.ecoTimer || 0) + dt;
+      while (s.ecoTimer >= 1.0) {
+        s.ecoTimer -= 1.0;
         const room = this.getRoom(s.roomId);
-        if (!room) continue;
+        if (!room) break;
 
         let gps = BED_LEVELS[room.bedLv].gps;
         let pps = 0;
@@ -1092,6 +1093,7 @@ export class GameEngine {
         s.inputDy = 0;
         s.moveTarget = null;
         s.gold += 30;
+        s.ecoTimer = 0.85;
         // Claim any pre-spawned abandoned fixtures inside the room!
         let inherited = 0;
         for (const b of Object.values(room.buildings)) {
