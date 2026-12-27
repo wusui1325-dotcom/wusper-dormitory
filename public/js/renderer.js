@@ -2,13 +2,13 @@ import {
   TILE_SIZE, MAP_COLS, MAP_ROWS, WORLD_W, WORLD_H,
   T_WALL,
   ROOM_DEFS, HUNTER_SPAWNS,
-  BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
+  BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, TURRET_BRANCHES, getTurretEffectiveStats, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
   HUNTER_DROP_DEFS,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   createMapGrid,
-} from './constants.js?v=20261227-7';
+} from './constants.js?v=20261227-8';
 
-const VER = '20261227-7';
+const VER = '20261227-8';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
@@ -37,6 +37,10 @@ const ASSET_FILES = {
   turret_3: V('/assets/turret_3.png'),
   turret_4: V('/assets/turret_4.png'),
   turret_5: V('/assets/turret_5.png'),
+  turret_auto: V('/assets/turret_auto.png'),
+  turret_sniper: V('/assets/turret_sniper.png'),
+  turret_cannon: V('/assets/turret_cannon.png'),
+  turret_multi: V('/assets/turret_multi.png'),
   // Consoles (5 independent upgrade models)
   console: V('/assets/console.png'),
   console_2: V('/assets/console_2.png'),
@@ -506,8 +510,17 @@ export class GameRenderer {
         target = state.hunter;
         key = 'hunter';
       } else {
-        target = state.sleepers.find(s => s.id === myPlayerId);
-        if (target) key = 's_' + target.id;
+        const slp = state.sleepers.find(s => s.id === myPlayerId);
+        if (slp && !slp.alive && state.minions) {
+          const myM = state.minions.find(m => m.sleeperId === myPlayerId);
+          if (myM) {
+            target = myM;
+            key = 'm_' + myM.id;
+          }
+        } else if (slp) {
+          target = slp;
+          key = 's_' + slp.id;
+        }
       }
       if (target && key) {
         const sp = this.getSmoothXY(key, target.x, target.y, dt);
@@ -608,7 +621,7 @@ export class GameRenderer {
           const selBld = rState.buildings.find(b => b.tx === stx && b.ty === sty);
           if (selBld && selBld.type === 'turret') {
             const hasWatchtower = rState.buildings.some(b => b.type === 'watchtower');
-            const rangePx = TURRET_LEVELS[selBld.lv].range * (hasWatchtower ? 1.25 : 1.0) * TILE_SIZE;
+            const rangePx = getTurretEffectiveStats(selBld.lv, selBld.branch).range * (hasWatchtower ? 1.25 : 1.0) * TILE_SIZE;
             ctx.save();
             ctx.strokeStyle = 'rgba(212, 175, 100, 0.48)';
             ctx.fillStyle = 'rgba(212, 175, 100, 0.06)';
@@ -706,7 +719,7 @@ export class GameRenderer {
 
     // 7. 倀鬼 Minions
     if (state.minions && state.minions.length > 0) {
-      this.drawMinions(ctx, state.minions, dt, visL, visR, visT, visB);
+      this.drawMinions(ctx, state.minions, dt, visL, visR, visT, visB, myPlayerId);
     }
 
     // 8. Dream Hunter
@@ -871,7 +884,7 @@ export class GameRenderer {
     }
   }
 
-  drawMinions(ctx, minions, dt, visL, visR, visT, visB) {
+  drawMinions(ctx, minions, dt, visL, visR, visT, visB, myPlayerId) {
     const img = this.images.minion;
     for (const m of minions) {
       const mp = this.getSmoothXY('m_' + m.id, m.x, m.y, dt);
@@ -879,11 +892,12 @@ export class GameRenderer {
       ctx.save();
       ctx.translate(mp.x, mp.y);
 
-      ctx.strokeStyle = 'rgba(156, 70, 104, 0.55)';
-      ctx.fillStyle = 'rgba(92, 34, 58, 0.22)';
-      ctx.lineWidth = 1.6;
+      const isMyMinion = m.sleeperId && m.sleeperId === myPlayerId;
+      ctx.strokeStyle = isMyMinion ? 'rgba(235, 198, 114, 0.92)' : 'rgba(156, 70, 104, 0.55)';
+      ctx.fillStyle = isMyMinion ? 'rgba(168, 72, 108, 0.28)' : 'rgba(92, 34, 58, 0.22)';
+      ctx.lineWidth = isMyMinion ? 2.4 : 1.6;
       ctx.beginPath();
-      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.arc(0, 0, isMyMinion ? 25 : 22, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
@@ -1109,7 +1123,7 @@ export class GameRenderer {
     const py = b.ty * TILE_SIZE;
     const cx = px + TILE_SIZE / 2;
     const cy = py + TILE_SIZE / 2;
-    const spriteKey = getBuildingSpriteKey(b.type, b.lv);
+    const spriteKey = getBuildingSpriteKey(b.type, b.lv, b.branch);
     const img = this.images[spriteKey] || this.images[b.type];
 
     const popScale = (b.type === 'mine' || b.type === 'console') ? this.getPopScale(b.tx, b.ty) : 1;
@@ -1163,6 +1177,34 @@ export class GameRenderer {
       ctx.restore();
     }
 
+    if (rState && rState.ownerDead && b.type !== 'grave') {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(224, 178, 86, 0.65)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(20, 18, 12, 0.88)';
+      ctx.fillRect(px + 2, py + 2, 26, 12);
+      ctx.fillStyle = '#f2cc78';
+      ctx.font = '700 9px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('可售', px + 15, py + 11);
+      ctx.restore();
+    }
+
+    if (b.type === 'turret' && b.branch && TURRET_BRANCHES[b.branch]) {
+      ctx.save();
+      const shortLbl = TURRET_BRANCHES[b.branch].short;
+      ctx.fillStyle = 'rgba(12, 16, 22, 0.88)';
+      ctx.fillRect(px + 2, py + TILE_SIZE - 14, 30, 12);
+      ctx.fillStyle = '#93c5fd';
+      ctx.font = '700 8.5px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(shortLbl, px + 17, py + TILE_SIZE - 5);
+      ctx.restore();
+    }
+
     if (['turret', 'console', 'mine', 'repair'].includes(b.type)) {
       ctx.fillStyle = 'rgba(14, 16, 20, 0.86)';
       ctx.fillRect(px + TILE_SIZE - 22, py + TILE_SIZE - 14, 20, 12);
@@ -1177,7 +1219,15 @@ export class GameRenderer {
     ctx.save();
     ctx.translate(sx, sy);
 
-    if (isMe) {
+    if (s.invulnTimer > 0) {
+      ctx.strokeStyle = 'rgba(110, 231, 183, 0.92)';
+      ctx.fillStyle = 'rgba(110, 231, 183, 0.18)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 27, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (isMe) {
       ctx.strokeStyle = 'rgba(200, 162, 88, 0.75)';
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -1200,10 +1250,11 @@ export class GameRenderer {
 
     ctx.font = '600 11px "Noto Sans TC", sans-serif';
     ctx.textAlign = 'center';
+    const slpLabel = s.invulnTimer > 0 ? `${s.name} · 無敵 ${Math.ceil(s.invulnTimer)}s` : s.name;
     ctx.fillStyle = '#0a0c0e';
-    ctx.fillText(s.name, 1, -27);
-    ctx.fillStyle = isMe ? '#ebd299' : '#d8d5ce';
-    ctx.fillText(s.name, 0, -28);
+    ctx.fillText(slpLabel, 1, -27);
+    ctx.fillStyle = s.invulnTimer > 0 ? '#86efac' : (isMe ? '#ebd299' : '#d8d5ce');
+    ctx.fillText(slpLabel, 0, -28);
     ctx.restore();
   }
 

@@ -1405,3 +1405,104 @@ input[type="text"]:focus {
   grid-template-columns: repeat(2, auto);
   gap: 10px;
 }
+
+/* Hunter nearby minion revive stack (bottom-right above hunter skills) */
+.fab-revive-stack {
+  position: fixed;
+  right: 16px;
+  bottom: 188px;
+  z-index: 36;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: auto;
+}
+.fab-revive-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(110, 231, 183, 0.72);
+  background: linear-gradient(135deg, rgba(16, 48, 36, 0.95), rgba(14, 30, 26, 0.95));
+  color: #d1fae5;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(10px);
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.fab-revive-btn:hover {
+  transform: translateY(-1px);
+  border-color: #6ee7b7;
+  background: linear-gradient(135deg, rgba(22, 66, 50, 0.98), rgba(16, 42, 35, 0.98));
+}
+.fab-revive-btn:active {
+  transform: scale(0.96);
+}
+.fab-revive-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.25);
+}
+
+/* Turret branch specialization selector */
+.branch-section {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+.branch-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--brass);
+  margin-bottom: 8px;
+  letter-spacing: 0.03em;
+}
+.branch-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.branch-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(18, 22, 28, 0.85);
+}
+.branch-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.branch-card-head img {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: rgba(8, 10, 14, 0.7);
+  padding: 2px;
+}
+.branch-card-head strong {
+  font-size: 12.5px;
+  color: #f0ece2;
+}
+.branch-card-desc {
+  font-size: 11px;
+  color: #a9b2be;
+  line-height: 1.4;
+  flex: 1;
+}
+.branch-card button {
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 12px;
+}

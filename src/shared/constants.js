@@ -121,20 +121,116 @@ export const DOOR_LEVELS = [
   { lv: 11, name: '振金門 II',  hp: 136000, costGold: 8192, costPower: 256, sprite: 'door_5' },
 ];
 
-// Turret upgrade levels (1-indexed: level 1..10) — 5 distinct visual models
+// Turret upgrade levels (1-indexed: level 1..14) + 4 specialized branches unlocked at Lv.4+
 export const TURRET_LEVELS = [
   null,
-  { lv: 1,  name: '簡易機槍台', dmg: 7,    range: 4.8, rate: 0.90, costGold: 8,    costPower: 0,   sprite: 'turret' },
-  { lv: 2,  name: '雙管土炮',   dmg: 14,   range: 5.1, rate: 0.88, costGold: 16,   costPower: 0,   sprite: 'turret' },
-  { lv: 3,  name: '鑄鐵火炮',   dmg: 28,   range: 5.4, rate: 0.85, costGold: 32,   costPower: 0,   sprite: 'turret_2' },
-  { lv: 4,  name: '重型機炮',   dmg: 56,   range: 5.7, rate: 0.82, costGold: 64,   costPower: 0,   sprite: 'turret_2' },
-  { lv: 5,  name: '黃銅連發炮', dmg: 112,  range: 6.0, rate: 0.80, costGold: 128,  costPower: 8,   sprite: 'turret_3' },
-  { lv: 6,  name: '穿甲炮台',   dmg: 224,  range: 6.3, rate: 0.78, costGold: 256,  costPower: 16,  sprite: 'turret_3' },
-  { lv: 7,  name: '高爆火砲',   dmg: 448,  range: 6.7, rate: 0.76, costGold: 512,  costPower: 32,  sprite: 'turret_4' },
-  { lv: 8,  name: '重鋼攻城炮', dmg: 896,  range: 7.1, rate: 0.74, costGold: 1024, costPower: 64,  sprite: 'turret_4' },
-  { lv: 9,  name: '烈焰雙管炮', dmg: 1792, range: 7.5, rate: 0.72, costGold: 2048, costPower: 128, sprite: 'turret_5' },
-  { lv: 10, name: '鎮魂重砲',   dmg: 3584, range: 8.0, rate: 0.70, costGold: 4096, costPower: 256, sprite: 'turret_5' },
+  { lv: 1,  name: '簡易機槍台', dmg: 7,     range: 4.8, rate: 0.90, costGold: 8,     costPower: 0,    sprite: 'turret' },
+  { lv: 2,  name: '雙管土炮',   dmg: 14,    range: 5.1, rate: 0.88, costGold: 16,    costPower: 0,    sprite: 'turret' },
+  { lv: 3,  name: '鑄鐵火炮',   dmg: 28,    range: 5.4, rate: 0.85, costGold: 32,    costPower: 0,    sprite: 'turret_2' },
+  { lv: 4,  name: '重型機炮',   dmg: 56,    range: 5.7, rate: 0.82, costGold: 64,    costPower: 0,    sprite: 'turret_2' },
+  { lv: 5,  name: '黃銅連發炮', dmg: 112,   range: 6.0, rate: 0.80, costGold: 128,   costPower: 8,    sprite: 'turret_3' },
+  { lv: 6,  name: '穿甲炮台',   dmg: 224,   range: 6.3, rate: 0.78, costGold: 256,   costPower: 16,   sprite: 'turret_3' },
+  { lv: 7,  name: '高爆火砲',   dmg: 448,   range: 6.7, rate: 0.76, costGold: 512,   costPower: 32,   sprite: 'turret_4' },
+  { lv: 8,  name: '重鋼攻城炮', dmg: 896,   range: 7.1, rate: 0.74, costGold: 1024,  costPower: 64,   sprite: 'turret_4' },
+  { lv: 9,  name: '烈焰雙管炮', dmg: 1792,  range: 7.5, rate: 0.72, costGold: 2048,  costPower: 128,  sprite: 'turret_5' },
+  { lv: 10, name: '鎮魂重砲',   dmg: 3584,  range: 8.0, rate: 0.70, costGold: 4096,  costPower: 256,  sprite: 'turret_5' },
+  { lv: 11, name: '磁軌重砲',   dmg: 7168,  range: 8.4, rate: 0.68, costGold: 8192,  costPower: 512,  sprite: 'turret_5' },
+  { lv: 12, name: '電漿巨砲',   dmg: 14336, range: 8.8, rate: 0.66, costGold: 16384, costPower: 1024, sprite: 'turret_5' },
+  { lv: 13, name: '星隕火砲',   dmg: 28672, range: 9.2, rate: 0.64, costGold: 32768, costPower: 2048, sprite: 'turret_5' },
+  { lv: 14, name: '末日裁決砲', dmg: 57344, range: 9.6, rate: 0.62, costGold: 65536, costPower: 4096, sprite: 'turret_5' },
 ];
+
+export const TURRET_BRANCH_UNLOCK_LV = 4;
+
+export const TURRET_BRANCHES = {
+  auto: {
+    id: 'auto',
+    name: '全自動機砲',
+    short: '全自動',
+    desc: '極致射速（攻速 ×2.35），持續連發火力壓制',
+    sprite: 'turret_auto',
+    dmgMult: 0.52,
+    rateMult: 0.42,
+    rangeMult: 0.96,
+    shots: 1,
+    splashRadius: 0,
+    projSpeed: 640,
+    costGold: 64,
+    costPower: 0,
+  },
+  sniper: {
+    id: 'sniper',
+    name: '千里狙擊砲',
+    short: '千里狙擊',
+    desc: '超遠射程（×1.85）與穿甲重擊（單發 ×2.35），極速彈道',
+    sprite: 'turret_sniper',
+    dmgMult: 2.35,
+    rateMult: 1.85,
+    rangeMult: 1.85,
+    shots: 1,
+    splashRadius: 0,
+    projSpeed: 980,
+    costGold: 64,
+    costPower: 0,
+  },
+  cannon: {
+    id: 'cannon',
+    name: '大口徑重砲',
+    short: '大口徑',
+    desc: '重型高爆（傷害 ×2.15），命中附帶 1.9 格範圍濺射',
+    sprite: 'turret_cannon',
+    dmgMult: 2.15,
+    rateMult: 1.65,
+    rangeMult: 1.05,
+    shots: 1,
+    splashRadius: 1.9,
+    projSpeed: 440,
+    costGold: 64,
+    costPower: 0,
+  },
+  multi: {
+    id: 'multi',
+    name: '並發多聯砲',
+    short: '並發',
+    desc: '一次齊射 3 發（Lv.10+ 齊射 4 發）追蹤彈，同時打擊多目標',
+    sprite: 'turret_multi',
+    dmgMult: 0.46,
+    rateMult: 1.15,
+    rangeMult: 1.08,
+    shots: 3,
+    splashRadius: 0,
+    projSpeed: 560,
+    costGold: 64,
+    costPower: 0,
+  },
+};
+
+export function getTurretEffectiveStats(lv, branch = null) {
+  const base = TURRET_LEVELS[Math.max(1, Math.min(TURRET_LEVELS.length - 1, lv || 1))];
+  const br = branch && TURRET_BRANCHES[branch] ? TURRET_BRANCHES[branch] : null;
+  if (!br) {
+    return {
+      name: base.name,
+      dmg: base.dmg,
+      range: base.range,
+      rate: base.rate,
+      shots: 1,
+      splashRadius: 0,
+      projSpeed: 520,
+      sprite: base.sprite,
+    };
+  }
+  return {
+    name: br.name,
+    dmg: Math.max(1, Math.round(base.dmg * br.dmgMult)),
+    range: Math.round(base.range * br.rangeMult * 10) / 10,
+    rate: Math.max(0.18, Math.round(base.rate * br.rateMult * 100) / 100),
+    shots: br.id === 'multi' && lv >= 10 ? 4 : br.shots,
+    splashRadius: br.splashRadius,
+    projSpeed: br.projSpeed,
+    sprite: br.sprite,
+  };
+}
 
 // Game Console levels (Lv.1..5) — every level has its own unique model
 export const CONSOLE_LEVELS = [
@@ -210,7 +306,7 @@ export const GADGET_DEFS = {
     id: 'mystery_box',
     category: 'blacktech',
     name: '神秘魔盒',
-    desc: '點擊花費 20 金抽獎：隨機開出免費設施、橫財、電力、門回血或炮台超載（冷卻 25 秒）',
+    desc: '點擊花費 20 金抽獎：16 種千奇百怪驚喜（免費建築、天降落雷、全場散財、冷凍洩漏、跳電補償等，冷卻 25 秒）',
     costGold: 32,
     costPower: 0,
     maxPerRoom: 1,
@@ -458,8 +554,11 @@ export function getDoorSpriteKey(lv) {
   return (DOOR_LEVELS[lv] && DOOR_LEVELS[lv].sprite) || 'door_1';
 }
 
-export function getBuildingSpriteKey(type, lv = 1) {
-  if (type === 'turret') return (TURRET_LEVELS[lv] && TURRET_LEVELS[lv].sprite) || 'turret';
+export function getBuildingSpriteKey(type, lv = 1, branch = null) {
+  if (type === 'turret') {
+    if (branch && TURRET_BRANCHES[branch]) return TURRET_BRANCHES[branch].sprite;
+    return (TURRET_LEVELS[lv] && TURRET_LEVELS[lv].sprite) || 'turret';
+  }
   if (type === 'console') return (CONSOLE_LEVELS[lv] && CONSOLE_LEVELS[lv].sprite) || 'console';
   if (type === 'mine') return (MINE_LEVELS[lv] && MINE_LEVELS[lv].sprite) || 'mine';
   if (type === 'repair') return (REPAIR_LEVELS[lv] && REPAIR_LEVELS[lv].sprite) || 'repair';

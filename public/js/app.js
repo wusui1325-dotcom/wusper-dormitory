@@ -1,12 +1,12 @@
 import {
   TILE_SIZE, ROOM_DEFS,
-  BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
+  BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, TURRET_BRANCHES, TURRET_BRANCH_UNLOCK_LV, getTurretEffectiveStats, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
   GADGET_DEFS, MYSTERY_BOX_COST, HUNTER_PASSIVES,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterTitle,
-} from './constants.js?v=20261227-7';
-import { GameEngine } from './engine.js?v=20261227-7';
-import { GameRenderer } from './renderer.js?v=20261227-7';
-import { sound } from './audio.js?v=20261227-7';
+} from './constants.js?v=20261227-8';
+import { GameEngine } from './engine.js?v=20261227-8';
+import { GameRenderer } from './renderer.js?v=20261227-8';
+import { sound } from './audio.js?v=20261227-8';
 
 const $ = (id) => document.getElementById(id);
 
@@ -400,9 +400,17 @@ function updateRoleBadge() {
 
 function centerCameraOnMe() {
   if (!lastState) return;
-  const ent = myRole === 'hunter'
-    ? lastState.hunter
-    : lastState.sleepers.find(s => s.id === playerId);
+  let ent = null;
+  if (myRole === 'hunter') {
+    ent = lastState.hunter;
+  } else {
+    const me = lastState.sleepers.find(s => s.id === playerId);
+    if (me && !me.alive && lastState.minions) {
+      ent = lastState.minions.find(m => m.sleeperId === playerId) || me;
+    } else {
+      ent = me;
+    }
+  }
   if (ent) {
     renderer.centerOn(ent.x, ent.y);
     renderer.cam.lockedToPlayer = true;
@@ -656,6 +664,32 @@ function processEvents(events) {
       pushFeed(`${ev.name} (Lv.${ev.lv || 1}) 現身走廊，協助獵夢者攻門！`, true);
       renderer.addFloater(ev.x, ev.y - 18, `倀鬼甦醒 Lv.${ev.lv || 1}`, '#d9a0b8');
       renderer.addShockwave(ev.x, ev.y, 70, 'rgba(156, 70, 104, 0.78)');
+      if (ev.sleeperId === playerId) {
+        renderer.cam.lockedToPlayer = true;
+        showToast('你已化為倀鬼！可使用搖桿、WASD 或點擊地圖移動攻門');
+      }
+    } else if (ev.type === 'minionRevived') {
+      sound.playUpgrade();
+      pushFeed(`獵夢者復活了 ${ev.name}！獲得 10 秒無敵（傷害變為 ${ev.dmgPct}%）`, true);
+      renderer.addFloater(ev.x, ev.y - 24, `復活！無敵 10s`, '#6ee7b7');
+      renderer.addShockwave(ev.x, ev.y, 90, 'rgba(110, 231, 183, 0.85)');
+      if (ev.sleeperId === playerId) {
+        renderer.cam.lockedToPlayer = true;
+        showToast(`你已被獵夢者復活！10 秒無敵（傷害 ${ev.dmgPct}%），快找空房上床！`);
+      }
+    } else if (ev.type === 'deadLootSold') {
+      sound.playCoinTick(ev.refundPower > 0);
+      const parts = [];
+      if (ev.refundGold > 0) parts.push(`+${ev.refundGold} 金`);
+      if (ev.refundPower > 0) parts.push(`+${ev.refundPower} 電`);
+      const txt = parts.length ? parts.join(' ') : '已變賣';
+      renderer.addFloater(ev.x, ev.y - 14, `變賣 ${txt}`, '#f2cc78');
+      if (ev.sleeperId === playerId) {
+        showToast(`成功出售亡者房間設施：${txt}`);
+      }
+    } else if (ev.type === 'cannonSplash') {
+      renderer.addShockwave(ev.x, ev.y, ev.r || 90, 'rgba(235, 134, 62, 0.78)');
+      renderer.addBurstParticles(ev.x, ev.y, '#f59e0b', 12);
     } else if (ev.type === 'minionLevelUp') {
       sound.playMinionSpawn();
       pushFeed(`${ev.name} 獨立升級至 Lv.${ev.lv}！`);
@@ -793,6 +827,35 @@ function updateHud(state) {
     $('fab-sleeper').classList.add('hidden');
     $('fab-hunter').classList.toggle('hidden', state.phase === 'ended');
 
+    // Dynamic "復活 + 名字" buttons when Hunter is close to 1 or more Minions
+    const revWrap = $('fab-hunter-revive');
+    if (state.phase !== 'ended' && h.alive && !h.locked && state.minions && state.minions.length > 0) {
+      const nearby = state.minions.filter(m => Math.hypot(m.x - h.x, m.y - h.y) <= 2.6 * TILE_SIZE);
+      const sig = nearby.map(m => `${m.id}:${m.baseName}`).join('|');
+      if (revWrap.dataset.sig !== sig) {
+        revWrap.dataset.sig = sig;
+        revWrap.innerHTML = '';
+        for (const m of nearby) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'fab-revive-btn';
+          btn.innerHTML = `<span class="fab-revive-dot"></span><span>復活 ${m.baseName}</span>`;
+          btn.addEventListener('click', () => {
+            sound.playUiClick();
+            sendCmd({ type: 'reviveMinion', minionId: m.id });
+          });
+          revWrap.appendChild(btn);
+        }
+      }
+      revWrap.classList.toggle('hidden', nearby.length === 0);
+    } else {
+      if (revWrap.dataset.sig !== '') {
+        revWrap.dataset.sig = '';
+        revWrap.innerHTML = '';
+      }
+      revWrap.classList.add('hidden');
+    }
+
     const showJoy = h.alive && state.phase !== 'ended';
     joyZone.classList.toggle('hidden', !showJoy);
 
@@ -858,23 +921,36 @@ function updateHud(state) {
     }
 
     $('fab-hunter').classList.add('hidden');
+    $('fab-hunter-revive').classList.add('hidden');
+    const myMinion = (!me.alive && state.minions) ? state.minions.find(m => m.sleeperId === playerId) : null;
     const hintEl = $('hud-walk-hint');
-    const showJoy = me.alive && me.state === 'walking' && state.phase !== 'ended';
+    const showJoy = ((me.alive && me.state === 'walking') || !!myMinion) && state.phase !== 'ended';
     joyZone.classList.toggle('hidden', !showJoy);
 
     if (me.state === 'walking' && me.alive) {
-      setText('hud-walk-hint', '使用左下搖桿或 WASD 移動，進房靠近床鋪自動上床關門');
+      const invTxt = me.invulnTimer > 0 ? `無敵 ${Math.ceil(me.invulnTimer)}s · ` : '';
+      const debuffTxt = me.reviveCount > 0 ? `（復活 ${me.reviveCount} 次，傷害 ${Math.round((me.dmgMult ?? 1) * 100)}%）` : '';
+      setText('hud-walk-hint', `${invTxt}使用左下搖桿或 WASD 移動，進房靠近床鋪自動上床關門${debuffTxt}`);
       hintEl.classList.remove('hidden');
       $('fab-sleeper').classList.add('hidden');
     } else if (me.state === 'sleeping' && myRoom && me.alive) {
-      hintEl.classList.add('hidden');
+      if (me.reviveCount > 0) {
+        setText('hud-walk-hint', `已復活 ${me.reviveCount} 次 · 目前傷害倍率 ${Math.round((me.dmgMult ?? 1) * 100)}%`);
+        hintEl.classList.remove('hidden');
+      } else {
+        hintEl.classList.add('hidden');
+      }
       $('fab-sleeper').classList.toggle('hidden', state.phase === 'ended');
 
       const btnRep = $('act-repair-door');
       btnRep.disabled = myRoom.doorBroken || me.repairCd > 0;
       setText('lbl-repair-cd', myRoom.doorBroken ? '已破' : (me.repairCd > 0 ? `${Math.ceil(me.repairCd)}s` : '就緒'));
     } else if (!me.alive) {
-      setText('hud-walk-hint', '已陣亡 · 拖曳畫面可自由觀戰，你已化為倀鬼協助獵夢者');
+      if (myMinion) {
+        setText('hud-walk-hint', `已化為可控倀鬼 Lv.${myMinion.lv}（HP ${myMinion.hp}/${myMinion.maxHp}）· 搖桿/WASD/點擊移動攻門，靠近獵夢者可被復活`);
+      } else {
+        setText('hud-walk-hint', '已化為倀鬼 · 正在獵夢者陣地復活中，請稍候...');
+      }
       hintEl.classList.remove('hidden');
       $('fab-sleeper').classList.add('hidden');
     } else {
@@ -898,7 +974,33 @@ $('tile-modal-close').addEventListener('click', () => {
 function openBuildModal(tx, ty) {
   if (!lastState || myRole !== 'sleeper') return;
   const me = lastState.sleepers.find(s => s.id === playerId);
-  if (!me || me.state !== 'sleeping' || me.roomId === null) return;
+  if (!me || !me.alive) return;
+
+  // Check if clicked tile is a sellable building inside ANY dead owner's room
+  for (const r of lastState.rooms) {
+    const rOwner = r.ownerId ? lastState.sleepers.find(s => s.id === r.ownerId) : null;
+    const isDeadRoom = r.ownerDead || (rOwner && !rOwner.alive);
+    if (!isDeadRoom) continue;
+    const rDef = ROOM_DEFS[r.id];
+    if (!rDef || tx < rDef.x || tx >= rDef.x + rDef.w || ty < rDef.y || ty >= rDef.y + rDef.h) continue;
+    const deadBld = r.buildings.find(b => b.tx === tx && b.ty === ty && b.type !== 'grave');
+    if (deadBld) {
+      sound.playUiClick();
+      renderer.selectedTile = { tx, ty };
+      const modal = $('tile-modal');
+      const body = $('tile-modal-body');
+      body.innerHTML = '';
+      $('tile-modal-title').textContent = `${rDef.name} · 亡者遺留設施`;
+      renderDeadBuildingPanel(body, deadBld, r);
+      modal.classList.remove('hidden');
+      return;
+    }
+  }
+
+  if (me.state !== 'sleeping' || me.roomId === null) {
+    closeTileModal();
+    return;
+  }
   const room = lastState.rooms.find(r => r.id === me.roomId);
   const def = ROOM_DEFS[room.id];
   if (!room || !def) return;
@@ -943,7 +1045,7 @@ function renderBedPanel(container, me, room) {
   const curSprite = getBedSpriteKey(room.bedLv);
   const nextSprite = next ? getBedSpriteKey(room.bedLv + 1) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261227-7" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261227-8" alt="" title="升級後新外觀" />`
     : '';
 
   let nextInfo = '已達最高等級';
@@ -963,7 +1065,7 @@ function renderBedPanel(container, me, room) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261227-7" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261227-8" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${cur.name} (Lv.${room.bedLv})</strong>
         <div>目前產出：+${cur.gps} 金/秒${room.hasGrave ? '（聚財 +20%）' : ''}</div>
@@ -991,7 +1093,7 @@ function renderDoorPanel(container, me, room) {
   const curSprite = room.doorBroken ? 'door_broken' : getDoorSpriteKey(room.doorLv);
   const nextSprite = (!room.doorBroken && next) ? getDoorSpriteKey(room.doorLv + 1) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261227-7" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261227-8" alt="" title="升級後新外觀" />`
     : '';
 
   const curHp = Math.ceil(room.doorHp);
@@ -1015,7 +1117,7 @@ function renderDoorPanel(container, me, room) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261227-7" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261227-8" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${cur.name} (Lv.${room.doorLv})</strong>
         <div>剩餘血量：${room.doorBroken ? '已摧毀' : `${curHp} / ${maxHp} (${Math.round(pct)}%)`}</div>
@@ -1063,28 +1165,28 @@ function renderBuildList(container, tx, ty, me, room) {
       label: '基礎設施與產礦',
       items: [
         {
-          type: 'turret', name: '防禦炮台', img: '/assets/turret.png?v=20261227-7',
+          type: 'turret', name: '防禦炮台', img: '/assets/turret.png?v=20261227-8',
           cost: `${TURRET_LEVELS[1].costGold} 金`,
           desc: `自動鎖定並射擊獵夢者與倀鬼（傷害 ${TURRET_LEVELS[1].dmg}，升級進化模型）`,
           can: me.gold >= TURRET_LEVELS[1].costGold,
           btnLabel: me.gold >= TURRET_LEVELS[1].costGold ? '建造' : '不足',
         },
         {
-          type: 'console', name: '遊戲機（發電）', img: '/assets/console.png?v=20261227-7',
+          type: 'console', name: '遊戲機（發電）', img: '/assets/console.png?v=20261227-8',
           cost: `${CONSOLE_LEVELS[1].costGold} 金`,
           desc: room.bedLv < 4 ? '需要床鋪 Lv.4 解鎖' : '持續產出電力（5 階段獨立模型）',
           can: room.bedLv >= 4 && me.gold >= CONSOLE_LEVELS[1].costGold,
           btnLabel: room.bedLv < 4 ? '未解鎖' : (me.gold >= CONSOLE_LEVELS[1].costGold ? '建造' : '不足'),
         },
         {
-          type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png?v=20261227-7',
+          type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png?v=20261227-8',
           cost: `${REPAIR_LEVELS[1].costPower} 電`,
           desc: '每秒自動修復房門 2% 最大血量（可升級至 3.5%）',
           can: repairCount < 4 && me.power >= REPAIR_LEVELS[1].costPower,
           btnLabel: repairCount >= 4 ? '已滿' : (me.power >= REPAIR_LEVELS[1].costPower ? '建造' : '不足'),
         },
         {
-          type: 'mine', name: '銅礦開採機', img: '/assets/mine.png?v=20261227-7',
+          type: 'mine', name: '銅礦開採機', img: '/assets/mine.png?v=20261227-8',
           cost: `${MINE_LEVELS[1].costPower} 電`,
           desc: '每秒產出 +8 金幣，可升級為銀/金/鑽石礦機',
           can: me.power >= MINE_LEVELS[1].costPower,
@@ -1098,7 +1200,7 @@ function renderBuildList(container, tx, ty, me, room) {
         const built = room.buildings.some(b => b.type === g.id);
         const can = !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0);
         return {
-          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261227-7`,
+          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261227-8`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can,
@@ -1112,7 +1214,7 @@ function renderBuildList(container, tx, ty, me, room) {
         const built = room.buildings.some(b => b.type === g.id);
         const can = !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0);
         return {
-          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261227-7`,
+          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261227-8`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can,
@@ -1165,9 +1267,14 @@ function renderUpgradePanel(container, b, me, room) {
     canSell = false;
   } else if (b.type === 'turret') {
     table = TURRET_LEVELS;
-    const cur = table[b.lv];
-    title = `${cur.name} (Lv.${b.lv})`;
-    statDesc = `傷害 ${cur.dmg} · 射程 ${cur.range} 格`;
+    const st = getTurretEffectiveStats(b.lv, b.branch);
+    const brTag = b.branch && TURRET_BRANCHES[b.branch] ? ` [${TURRET_BRANCHES[b.branch].short}]` : '';
+    title = `${st.name} (Lv.${b.lv})${brTag}`;
+    const extras = [];
+    if (st.shots > 1) extras.push(`並發 ${st.shots} 彈`);
+    if (st.splashRadius > 0) extras.push(`濺射 ${st.splashRadius} 格`);
+    const rateTxt = `攻速 ${(1 / st.rate).toFixed(1)}/s`;
+    statDesc = `傷害 ${st.dmg} · 射程 ${st.range} 格 · ${rateTxt}${extras.length ? ' · ' + extras.join(' · ') : ''}`;
   } else if (b.type === 'console') {
     table = CONSOLE_LEVELS;
     const cur = table[b.lv];
@@ -1210,10 +1317,10 @@ function renderUpgradePanel(container, b, me, room) {
       : `每次開啟花費 ${MYSTERY_BOX_COST} 金，隨機開出稀有獎勵或空盒`;
   }
 
-  const curSprite = getBuildingSpriteKey(b.type, b.lv);
-  const nextSprite = next ? getBuildingSpriteKey(b.type, b.lv + 1) : null;
+  const curSprite = getBuildingSpriteKey(b.type, b.lv, b.branch);
+  const nextSprite = next ? getBuildingSpriteKey(b.type, b.lv + 1, b.branch) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261227-7" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261227-8" alt="" title="升級後新外觀" />`
     : '';
 
   const canRollMystery = b.type === 'mystery_box' && room.mysteryCd <= 0 && me.gold >= MYSTERY_BOX_COST;
@@ -1223,7 +1330,7 @@ function renderUpgradePanel(container, b, me, room) {
 
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261227-7" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261227-8" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${title}</strong>
         <div>${statDesc}</div>
@@ -1259,6 +1366,90 @@ function renderUpgradePanel(container, b, me, room) {
       closeTileModal();
     });
   }
+
+  // Turret 4-branch specialization UI (unlocked at Lv.4+ when not yet branched)
+  if (b.type === 'turret' && !b.branch) {
+    const sec = document.createElement('div');
+    sec.className = 'branch-section';
+    if (b.lv < TURRET_BRANCH_UNLOCK_LV) {
+      sec.innerHTML = `<div class="branch-title">專精分支（升至 Lv.${TURRET_BRANCH_UNLOCK_LV} 解鎖：全自動 / 千里狙擊 / 大口徑 / 並發）</div>`;
+    } else {
+      sec.innerHTML = `<div class="branch-title">選擇炮台專精分支（四選一，保留等級並可持續升級至 Lv.14）</div><div class="branch-grid"></div>`;
+      const grid = sec.querySelector('.branch-grid');
+      for (const br of Object.values(TURRET_BRANCHES)) {
+        const canAfford = me.gold >= (br.costGold || 0) && me.power >= (br.costPower || 0);
+        const card = document.createElement('div');
+        card.className = 'branch-card';
+        card.innerHTML = `
+          <div class="branch-card-head">
+            <img src="/assets/${br.sprite}.png?v=20261227-8" alt="" />
+            <strong>${br.name}</strong>
+          </div>
+          <div class="branch-card-desc">${br.desc}</div>
+          <button class="btn btn-primary" type="button" ${canAfford ? '' : 'disabled'}>專精（${br.costGold} 金）</button>
+        `;
+        card.querySelector('button').addEventListener('click', () => {
+          sendCmd({ type: 'setTurretBranch', tx: b.tx, ty: b.ty, branch: br.id });
+          closeTileModal();
+        });
+        grid.appendChild(card);
+      }
+    }
+    box.appendChild(sec);
+  }
+}
+
+function renderDeadBuildingPanel(container, b, room) {
+  let name = b.type;
+  let refundGold = 0;
+  let refundPower = 0;
+  if (b.type === 'turret') {
+    const st = getTurretEffectiveStats(b.lv, b.branch);
+    name = `${st.name} (Lv.${b.lv})`;
+    refundGold = Math.floor(TURRET_LEVELS[b.lv].costGold * 0.5);
+    refundPower = Math.floor(TURRET_LEVELS[b.lv].costPower * 0.5);
+  } else if (b.type === 'console') {
+    name = `${CONSOLE_LEVELS[b.lv].name} (Lv.${b.lv})`;
+    refundGold = Math.floor(CONSOLE_LEVELS[b.lv].costGold * 0.5);
+  } else if (b.type === 'mine') {
+    name = `${MINE_LEVELS[b.lv].name} (Lv.${b.lv})`;
+    refundPower = Math.floor(MINE_LEVELS[b.lv].costPower * 0.5);
+  } else if (b.type === 'repair') {
+    name = `${REPAIR_LEVELS[b.lv].name} (Lv.${b.lv})`;
+    refundPower = Math.floor(REPAIR_LEVELS[b.lv].costPower * 0.5);
+  } else if (GADGET_DEFS[b.type]) {
+    name = GADGET_DEFS[b.type].name;
+    refundGold = Math.floor(GADGET_DEFS[b.type].costGold * 0.5);
+    refundPower = Math.floor(GADGET_DEFS[b.type].costPower * 0.5);
+  }
+
+  const parts = [];
+  if (refundGold > 0) parts.push(`+${refundGold} 金`);
+  if (refundPower > 0) parts.push(`+${refundPower} 電`);
+  const gainTxt = parts.length ? parts.join(' ') : '+0 金';
+  const curSprite = getBuildingSpriteKey(b.type, b.lv, b.branch);
+
+  const box = document.createElement('div');
+  box.className = 'upgrade-box';
+  box.innerHTML = `
+    <div class="upgrade-head">
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261227-8" alt="" /></div>
+      <div class="upgrade-meta">
+        <strong>${name}</strong>
+        <div>此房間原主人已陣亡，你可以手動變賣該設施回收資源。</div>
+        <div style="color:var(--brass);margin-top:4px;">出售收益：${gainTxt}</div>
+      </div>
+    </div>
+    <div class="upgrade-actions">
+      <button id="btn-dead-sell" class="btn btn-primary" type="button">出售設施（${gainTxt}）</button>
+    </div>
+  `;
+  container.appendChild(box);
+
+  box.querySelector('#btn-dead-sell').addEventListener('click', () => {
+    sendCmd({ type: 'sellDeadBuilding', roomId: room.id, tx: b.tx, ty: b.ty });
+    closeTileModal();
+  });
 }
 
 // ---- Result Overlay ----
@@ -1391,11 +1582,16 @@ window.addEventListener('pointerup', (e) => {
   const tx = Math.floor(world.x / TILE_SIZE);
   const ty = Math.floor(world.y / TILE_SIZE);
 
-  // On desktop/pointer, tapping own room tiles builds/upgrades when sleeping
   if (myRole === 'sleeper') {
     const me = lastState.sleepers.find(s => s.id === playerId);
-    if (me && me.alive && me.state === 'sleeping') {
+    if (me && me.alive) {
       openBuildModal(tx, ty);
+    } else if (me && !me.alive) {
+      const myMinion = lastState.minions && lastState.minions.find(m => m.sleeperId === playerId);
+      if (myMinion) {
+        sendCmd({ type: 'moveTo', x: world.x, y: world.y });
+        renderer.cam.lockedToPlayer = true;
+      }
     }
   }
 });
