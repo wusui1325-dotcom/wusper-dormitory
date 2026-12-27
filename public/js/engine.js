@@ -13,7 +13,7 @@ import {
   SKILL_CLONE_CD, SKILL_CLONE_DUR,
   getHunterLevelSpec, getMinionLevelSpec, getTurretCumulativeCost,
   createMapGrid, isDoorOutsideTile,
-} from './constants.js?v=20261227-11';
+} from './constants.js?v=20261228-1';
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
@@ -249,7 +249,7 @@ export class GameEngine {
 
   getHunterEffectiveAtk() {
     const base = getHunterLevelSpec(this.hunter.lv).atk;
-    return Math.floor(base * (1 + this.hunter.buffs.axe * 0.12));
+    return Math.floor(base * (1 + this.hunter.buffs.axe * 0.10));
   }
 
   getHunterEffectiveSpeed() {
@@ -979,9 +979,9 @@ export class GameEngine {
     if (skill === 'clone') {
       if (h.cloneCd > 0) return { ok: false, reason: '分身冷卻中' };
       h.cloneCd = Math.round(SKILL_CLONE_CD * cdr * 10) / 10;
-      const maxHp = Math.max(1, Math.round(h.maxHp * 0.30));
-      const atk = Math.max(1, Math.round(h.atk * 0.30));
-      const speed = Math.max(45, Math.round(h.speed * 0.30));
+      const maxHp = Math.max(1, Math.round(h.maxHp * 0.32));
+      const atk = Math.max(1, Math.round(h.atk * 0.35));
+      const speed = Math.max(90, Math.round(h.speed * 0.75));
       const clone = {
         id: `clone_${this.nextCloneId++}`,
         name: `${h.name}·虛影`,
@@ -1029,7 +1029,7 @@ export class GameEngine {
 
   grantHunterXp(amount) {
     const h = this.hunter;
-    const scaled = Math.round(amount * (1 + h.buffs.hourglass * 0.20));
+    const scaled = Math.round(amount * (1 + Math.min(0.60, h.buffs.hourglass * 0.12)));
     h.xp += scaled;
     while (h.xp >= h.xpNext) {
       h.xp -= h.xpNext;
@@ -1066,7 +1066,7 @@ export class GameEngine {
     if (!def) return;
     let stacks = 1;
     if (drop.type === 'book') {
-      this.grantHunterXp(140);
+      this.grantHunterXp(95);
     } else {
       if (typeof h.buffs[drop.type] !== 'number') h.buffs[drop.type] = 0;
       if (h.buffs[drop.type] < 6) h.buffs[drop.type]++;
@@ -1683,14 +1683,12 @@ export class GameEngine {
       if (!entry || entry.shots <= 0 || entry.turrets.size === 0) continue;
       const owner = this.getSleeper(ownerId);
       if (!owner || !owner.alive) continue;
-      let sumGold = 0;
-      let sumPower = 0;
-      for (const cost of entry.turrets.values()) {
-        sumGold += cost.gold || 0;
-        sumPower += cost.power || 0;
-      }
-      const gainGold = sumGold > 0 ? Math.max(1, Math.round(sumGold / entry.shots)) : 0;
-      const gainPower = sumPower > 0 ? Math.floor(sumPower / entry.shots) : 0;
+      const totalShots = Array.from(cl.combatLog.values()).reduce((acc, x) => acc + (x.shots || 0), 0) || 1;
+      const share = entry.shots / totalShots;
+      const baseGold = Math.round(16 * Math.pow(1.58, Math.max(0, (cl.lv || 1) - 1)));
+      const basePower = (cl.lv || 1) >= 5 ? Math.round(4 * Math.pow(1.45, (cl.lv || 1) - 5)) : 0;
+      const gainGold = Math.max(1, Math.round(baseGold * share));
+      const gainPower = Math.floor(basePower * share);
       owner.gold += gainGold;
       owner.power += gainPower;
       rewards.push({
@@ -1793,7 +1791,7 @@ export class GameEngine {
             this.moveEntity(c, Math.cos(ang), Math.sin(ang), c.speed, dt, 'hunter');
           }
         } else if (c.atkCd <= 0) {
-          c.atkCd = 1.15;
+          c.atkCd = 1.10;
           c.facing = Math.atan2(dc.y - c.y, dc.x - c.x);
           if (targetRoom.shieldTimer <= 0) {
             targetRoom.doorHp = Math.max(0, targetRoom.doorHp - c.atk);
@@ -2027,16 +2025,16 @@ export class GameEngine {
         const bList = Object.values(targetRoom.buildings);
         const hasFridge = bList.some(b => b.type === 'fridge');
         const hasSpikes = bList.some(b => b.type === 'spikes');
-        let interval = (h.frenzyTimer > 0 ? 0.60 : 1.0) / (1 + h.buffs.amulet * 0.10);
+        let interval = (h.frenzyTimer > 0 ? 0.65 : 1.0) / (1 + h.buffs.amulet * 0.10);
         if (hasFridge) interval *= 1.25;
         h.atkCd = interval;
 
         h.hitCount = (h.hitCount || 0) + 1;
-        let dmg = Math.floor(h.atk * (h.frenzyTimer > 0 ? 1.28 : 1.0) * (h.siphonTimer > 0 ? 1.22 : 1.0));
+        let dmg = Math.floor(h.atk * (h.frenzyTimer > 0 ? 1.22 : 1.0) * (h.siphonTimer > 0 ? 1.15 : 1.0));
         let isCrit = false;
         // Lv.6 Passive「破甲重擊」: every 3rd hit deals 1.6x crit
         if (h.lv >= 6 && h.hitCount % 3 === 0) {
-          dmg = Math.floor(dmg * 1.6);
+          dmg = Math.floor(dmg * 1.45);
           isCrit = true;
         }
         // Relic「雷暴核心」: every 4th hit deals 1.8x shock crit & suppresses room repair
@@ -2046,7 +2044,7 @@ export class GameEngine {
           isCrit = true;
         }
         // Relic「蝕鐵利爪」+ Lv.9 Passive「恐懼威壓」: % max-door-HP shred
-        const pctShred = (h.buffs.corrode_claw || 0) * 0.012 + (h.lv >= 9 ? 0.015 : 0);
+        const pctShred = (h.buffs.corrode_claw || 0) * 0.010 + (h.lv >= 9 ? 0.012 : 0);
         if (pctShred > 0) {
           dmg += Math.floor(targetRoom.doorMaxHp * pctShred);
         }

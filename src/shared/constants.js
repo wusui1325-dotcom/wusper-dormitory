@@ -95,30 +95,30 @@ export const BED_LEVELS = [
   { lv: 1,  name: '破舊鐵床',     gps: 1,    costGold: 0,     costPower: 0,   reqDoor: 1,  sprite: 'bed' },
   { lv: 2,  name: '木板床',       gps: 2,    costGold: 25,    costPower: 0,   reqDoor: 1,  sprite: 'bed' },
   { lv: 3,  name: '單人鐵架床',   gps: 4,    costGold: 50,    costPower: 0,   reqDoor: 2,  sprite: 'bed_2' },
-  { lv: 4,  name: '雙層宿舍床',   gps: 8,    costGold: 100,   costPower: 0,   reqDoor: 3,  sprite: 'bed_2' },
-  { lv: 5,  name: '加厚彈簧床',   gps: 16,   costGold: 200,   costPower: 0,   reqDoor: 4,  sprite: 'bed_3' },
-  { lv: 6,  name: '胡桃木床',     gps: 32,   costGold: 400,   costPower: 0,   reqDoor: 5,  sprite: 'bed_3' },
-  { lv: 7,  name: '記憶棉軟床',   gps: 64,   costGold: 800,   costPower: 16,  reqDoor: 6,  sprite: 'bed_4' },
-  { lv: 8,  name: '紅木雕花床',   gps: 128,  costGold: 1600,  costPower: 32,  reqDoor: 7,  sprite: 'bed_4' },
-  { lv: 9,  name: '黃銅帷帳床',   gps: 256,  costGold: 3200,  costPower: 64,  reqDoor: 8,  sprite: 'bed_5' },
-  { lv: 10, name: '黑曜石安眠床', gps: 512,  costGold: 6400,  costPower: 128, reqDoor: 9,  sprite: 'bed_5' },
-  { lv: 11, name: '秘銀聖眠床',   gps: 1024, costGold: 12800, costPower: 256, reqDoor: 10, sprite: 'bed_6' },
+  { lv: 4,  name: '雙層宿舍床',   gps: 9,    costGold: 100,   costPower: 0,   reqDoor: 3,  sprite: 'bed_2' },
+  { lv: 5,  name: '加厚彈簧床',   gps: 18,   costGold: 200,   costPower: 0,   reqDoor: 4,  sprite: 'bed_3' },
+  { lv: 6,  name: '胡桃木床',     gps: 36,   costGold: 400,   costPower: 0,   reqDoor: 5,  sprite: 'bed_3' },
+  { lv: 7,  name: '記憶棉軟床',   gps: 72,   costGold: 800,   costPower: 16,  reqDoor: 6,  sprite: 'bed_4' },
+  { lv: 8,  name: '紅木雕花床',   gps: 144,  costGold: 1600,  costPower: 32,  reqDoor: 7,  sprite: 'bed_4' },
+  { lv: 9,  name: '黃銅帷帳床',   gps: 288,  costGold: 3200,  costPower: 64,  reqDoor: 8,  sprite: 'bed_5' },
+  { lv: 10, name: '黑曜石安眠床', gps: 576,  costGold: 6400,  costPower: 128, reqDoor: 9,  sprite: 'bed_5' },
+  { lv: 11, name: '秘銀聖眠床',   gps: 1152, costGold: 12800, costPower: 256, reqDoor: 10, sprite: 'bed_6' },
 ];
 
 // Door upgrade levels (1-indexed: level 1..11) — 5 distinct visual models
 export const DOOR_LEVELS = [
   null,
-  { lv: 1,  name: '老舊木門',   hp: 180,    costGold: 0,    costPower: 0,   sprite: 'door_1' },
-  { lv: 2,  name: '鐵皮門 I',   hp: 380,    costGold: 16,   costPower: 0,   sprite: 'door_2' },
-  { lv: 3,  name: '鐵皮門 II',  hp: 760,    costGold: 32,   costPower: 0,   sprite: 'door_2' },
-  { lv: 4,  name: '鐵門 III',   hp: 1500,   costGold: 64,   costPower: 0,   sprite: 'door_3' },
-  { lv: 5,  name: '加固鐵門',   hp: 3000,   costGold: 128,  costPower: 0,   sprite: 'door_3' },
-  { lv: 6,  name: '鋼門 I',     hp: 4200,   costGold: 256,  costPower: 8,   sprite: 'door_4' },
-  { lv: 7,  name: '鋼門 II',    hp: 8500,   costGold: 512,  costPower: 16,  sprite: 'door_4' },
-  { lv: 8,  name: '鋼門 III',   hp: 17000,  costGold: 1024, costPower: 32,  sprite: 'door_4' },
-  { lv: 9,  name: '重裝鋼門',   hp: 34000,  costGold: 2048, costPower: 64,  sprite: 'door_4' },
-  { lv: 10, name: '振金門 I',   hp: 68000,  costGold: 4096, costPower: 128, sprite: 'door_5' },
-  { lv: 11, name: '振金門 II',  hp: 136000, costGold: 8192, costPower: 256, sprite: 'door_5' },
+  { lv: 1,  name: '老舊木門',   hp: 200,    costGold: 0,    costPower: 0,   sprite: 'door_1' },
+  { lv: 2,  name: '鐵皮門 I',   hp: 420,    costGold: 16,   costPower: 0,   sprite: 'door_2' },
+  { lv: 3,  name: '鐵皮門 II',  hp: 840,    costGold: 36,   costPower: 0,   sprite: 'door_2' },
+  { lv: 4,  name: '鐵門 III',   hp: 1680,   costGold: 72,   costPower: 0,   sprite: 'door_3' },
+  { lv: 5,  name: '加固鐵門',   hp: 3300,   costGold: 144,  costPower: 0,   sprite: 'door_3' },
+  { lv: 6,  name: '鋼門 I',     hp: 6200,   costGold: 288,  costPower: 8,   sprite: 'door_4' },
+  { lv: 7,  name: '鋼門 II',    hp: 12000,  costGold: 576,  costPower: 16,  sprite: 'door_4' },
+  { lv: 8,  name: '鋼門 III',   hp: 23500,  costGold: 1152, costPower: 32,  sprite: 'door_4' },
+  { lv: 9,  name: '重裝鋼門',   hp: 46000,  costGold: 2304, costPower: 64,  sprite: 'door_4' },
+  { lv: 10, name: '振金門 I',   hp: 90000,  costGold: 4608, costPower: 128, sprite: 'door_5' },
+  { lv: 11, name: '振金門 II',  hp: 175000, costGold: 9216, costPower: 256, sprite: 'door_5' },
 ];
 
 // Turret upgrade levels (1-indexed: level 1..14) + 4 specialized branches unlocked at Lv.4+
@@ -380,7 +380,7 @@ export const HUNTER_DROP_DEFS = {
   axe: {
     id: 'axe',
     name: '破門戰斧',
-    desc: '攻擊力 +12%',
+    desc: '攻擊力 +10%',
     sprite: 'drop_axe',
   },
   amulet: {
@@ -398,13 +398,13 @@ export const HUNTER_DROP_DEFS = {
   hourglass: {
     id: 'hourglass',
     name: '噬魂沙漏',
-    desc: '經驗獲取 +20%',
+    desc: '經驗獲取 +12%（最高 +60%）',
     sprite: 'drop_hourglass',
   },
   book: {
     id: 'book',
     name: '經驗古書',
-    desc: '立即獲得 +140 經驗',
+    desc: '立即獲得 +95 經驗',
     sprite: 'drop_book',
   },
   boots: {
@@ -428,7 +428,7 @@ export const HUNTER_DROP_DEFS = {
   corrode_claw: {
     id: 'corrode_claw',
     name: '蝕鐵利爪',
-    desc: '攻門附加房門 1.2% 最大血量破甲傷',
+    desc: '攻門附加房門 1.0% 最大血量破甲傷',
     sprite: 'drop_claw',
   },
   soul_lantern: {
@@ -454,27 +454,27 @@ export const HUNTER_DROP_DEFS = {
 // Milestone passive skills auto-unlocked for Hunter & Minions at Lv.3 / 6 / 9 / 12
 export const HUNTER_PASSIVES = [
   { lv: 3,  id: 'thick_hide',     name: '厚皮耐打', desc: '減傷 12%，脫戰 5 秒後每秒自動回血 1.5%' },
-  { lv: 6,  id: 'armor_crush',    name: '破甲重擊', desc: '每第 3 下攻門造成 1.6 倍重擊' },
-  { lv: 9,  id: 'dread_aura',     name: '恐懼威壓', desc: '壓制周圍炮台攻速 -20%，攻門附加 1.5% 門血破甲' },
+  { lv: 6,  id: 'armor_crush',    name: '破甲重擊', desc: '每第 3 下攻門造成 1.45 倍重擊' },
+  { lv: 9,  id: 'dread_aura',     name: '恐懼威壓', desc: '壓制周圍炮台攻速 -20%，攻門附加 1.2% 門血破甲' },
   { lv: 12, id: 'nightmare_lord', name: '夢魘降臨', desc: '控制時間減半，全攻門附帶 2% 吸血與震盪' },
 ];
 
 // Early game: thick HP, moderate-low ATK. Late game: powerful exponential scaling with NO level cap!
 export const HUNTER_LEVELS = [
   null,
-  { lv: 1,  maxHp: 700,     atk: 8,     xpNext: 75,   speed: 152 },
-  { lv: 2,  maxHp: 1220,    atk: 14,    xpNext: 130,  speed: 156 },
-  { lv: 3,  maxHp: 2100,    atk: 24,    xpNext: 200,  speed: 160 },
-  { lv: 4,  maxHp: 3650,    atk: 46,    xpNext: 560,  speed: 164 },
-  { lv: 5,  maxHp: 6600,    atk: 120,   xpNext: 780,  speed: 168 },
-  { lv: 6,  maxHp: 12000,   atk: 255,   xpNext: 980,  speed: 172 },
-  { lv: 7,  maxHp: 22200,   atk: 530,   xpNext: 1180, speed: 176 },
-  { lv: 8,  maxHp: 41000,   atk: 1080,  xpNext: 1320, speed: 180 },
-  { lv: 9,  maxHp: 75500,   atk: 2150,  xpNext: 1520, speed: 184 },
-  { lv: 10, maxHp: 140000,  atk: 4250,  xpNext: 1780, speed: 188 },
-  { lv: 11, maxHp: 262000,  atk: 8400,  xpNext: 2100, speed: 192 },
-  { lv: 12, maxHp: 488000,  atk: 16600, xpNext: 2500, speed: 196 },
-  { lv: 13, maxHp: 900000,  atk: 33000, xpNext: 2980, speed: 200 },
+  { lv: 1,  maxHp: 750,     atk: 9,     xpNext: 90,   speed: 152 },
+  { lv: 2,  maxHp: 1320,    atk: 16,    xpNext: 160,  speed: 156 },
+  { lv: 3,  maxHp: 2300,    atk: 28,    xpNext: 260,  speed: 160 },
+  { lv: 4,  maxHp: 4000,    atk: 54,    xpNext: 520,  speed: 164 },
+  { lv: 5,  maxHp: 7100,    atk: 112,   xpNext: 740,  speed: 168 },
+  { lv: 6,  maxHp: 12800,   atk: 225,   xpNext: 960,  speed: 172 },
+  { lv: 7,  maxHp: 23400,   atk: 440,   xpNext: 1200, speed: 176 },
+  { lv: 8,  maxHp: 42800,   atk: 860,   xpNext: 1450, speed: 180 },
+  { lv: 9,  maxHp: 78500,   atk: 1660,  xpNext: 1720, speed: 184 },
+  { lv: 10, maxHp: 145000,  atk: 3200,  xpNext: 2050, speed: 188 },
+  { lv: 11, maxHp: 268000,  atk: 6200,  xpNext: 2450, speed: 192 },
+  { lv: 12, maxHp: 495000,  atk: 12000, xpNext: 2900, speed: 196 },
+  { lv: 13, maxHp: 915000,  atk: 23200, xpNext: 3450, speed: 200 },
 ];
 
 export function getHunterLevelSpec(lv) {
@@ -525,10 +525,10 @@ export function getMinionLevelSpec(lv) {
 export const MINION_XP_DOOR_HIT = 28;
 export const MINION_XP_DOOR_BREAK = 90;
 
-export const HUNTER_XP_DOOR_HIT = 17;
-export const HUNTER_XP_KILL = 210;
-export const HUNTER_XP_BUILDING_DESTROY = 26;
-export const HUNTER_XP_RELIC_SMASH = 50;
+export const HUNTER_XP_DOOR_HIT = 15;
+export const HUNTER_XP_KILL = 150;
+export const HUNTER_XP_BUILDING_DESTROY = 18;
+export const HUNTER_XP_RELIC_SMASH = 38;
 export const HUNTER_DROP_INTERVAL = 18;
 export const HUNTER_DROP_TTL = 28;
 export const HUNTER_DROP_MAX = 6;
@@ -536,7 +536,7 @@ export const HUNTER_DROP_MAX = 6;
 export const MYSTERY_BOX_COST = 20;
 export const MYSTERY_BOX_CD = 25;
 
-export const SKILL_REPAIR_CD = 30;
+export const SKILL_REPAIR_CD = 18;
 export const SKILL_FRENZY_CD = 19;
 export const SKILL_FRENZY_DUR = 4.0;
 export const SKILL_SHOCK_CD = 23;
@@ -545,8 +545,8 @@ export const SKILL_SHADOW_CD = 24;
 export const SKILL_SHADOW_DUR = 4.5;
 export const SKILL_SIPHON_CD = 28;
 export const SKILL_SIPHON_DUR = 5.0;
-export const SKILL_CLONE_CD = 42;
-export const SKILL_CLONE_DUR = 30.0;
+export const SKILL_CLONE_CD = 48;
+export const SKILL_CLONE_DUR = 20.0;
 
 export function getBedSpriteKey(lv) {
   return (BED_LEVELS[lv] && BED_LEVELS[lv].sprite) || 'bed';

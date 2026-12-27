@@ -6,9 +6,9 @@ import {
   HUNTER_DROP_DEFS,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   createMapGrid,
-} from './constants.js?v=20261227-11';
+} from './constants.js?v=20261228-1';
 
-const VER = '20261227-11';
+const VER = '20261228-1';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
