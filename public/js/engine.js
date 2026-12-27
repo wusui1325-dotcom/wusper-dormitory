@@ -9,8 +9,10 @@ import {
   HUNTER_DROP_INTERVAL, HUNTER_DROP_TTL, HUNTER_DROP_MAX,
   MYSTERY_BOX_COST, MYSTERY_BOX_CD,
   SKILL_REPAIR_CD, SKILL_FRENZY_CD, SKILL_FRENZY_DUR, SKILL_SHOCK_CD, SKILL_SHOCK_DUR,
+  SKILL_SHADOW_CD, SKILL_SHADOW_DUR, SKILL_SIPHON_CD, SKILL_SIPHON_DUR,
+  getHunterLevelSpec, getMinionLevelSpec,
   createMapGrid, isDoorOutsideTile,
-} from './constants.js?v=20261227-6';
+} from './constants.js?v=20261227-7';
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
@@ -173,14 +175,24 @@ export class GameEngine {
       maxHp: lv1.maxHp,
       atk: lv1.atk,
       speed: lv1.speed,
-      buffs: { axe: 0, amulet: 0, armor: 0, hourglass: 0, boots: 0 },
+      buffs: {
+        axe: 0, amulet: 0, armor: 0, hourglass: 0, boots: 0,
+        vamp_fang: 0, iron_cloak: 0, corrode_claw: 0, soul_lantern: 0, blink_charm: 0, thunder_core: 0,
+      },
       atkCd: 0,
+      hitCount: 0,
+      lastDamageTime: -99,
       frenzyTimer: 0,
       frenzyCd: 0,
       shockCd: 0,
+      shadowTimer: 0,
+      shadowCd: 0,
+      siphonTimer: 0,
+      siphonCd: 0,
       stunTimer: 0,
       rootTimer: 0,
       healing: false,
+      healTickTimer: 0,
       kills: 0,
       inputDx: 0,
       inputDy: 0,
@@ -221,18 +233,22 @@ export class GameEngine {
   getRoom(id) { return this.rooms.find(r => r.id === id) || null; }
 
   getHunterEffectiveMaxHp() {
-    const base = HUNTER_LEVELS[this.hunter.lv].maxHp;
+    const base = getHunterLevelSpec(this.hunter.lv).maxHp;
     return Math.floor(base * (1 + this.hunter.buffs.armor * 0.15));
   }
 
   getHunterEffectiveAtk() {
-    const base = HUNTER_LEVELS[this.hunter.lv].atk;
+    const base = getHunterLevelSpec(this.hunter.lv).atk;
     return Math.floor(base * (1 + this.hunter.buffs.axe * 0.12));
   }
 
   getHunterEffectiveSpeed() {
-    const base = HUNTER_LEVELS[this.hunter.lv].speed;
+    const base = getHunterLevelSpec(this.hunter.lv).speed;
     return Math.round(base * (1 + this.hunter.buffs.boots * 0.08));
+  }
+
+  getHunterSkillCdMult() {
+    return 1 - Math.min(0.40, (this.hunter.buffs.blink_charm || 0) * 0.10);
   }
 
   isSleeperInsideOrExitingRoom(sleeperId, room) {
@@ -622,7 +638,14 @@ export class GameEngine {
 
   damageHunter(dmg, ownerId, source = 'turret') {
     if (!this.hunter.alive || this.phase === 'ended' || dmg <= 0) return false;
-    this.hunter.hp = Math.max(0, this.hunter.hp - dmg);
+    const h = this.hunter;
+    let reduction = Math.min(0.48, (h.buffs.iron_cloak || 0) * 0.08);
+    if (h.lv >= 3) reduction += 0.12;
+    if (h.shadowTimer > 0) reduction += 0.25;
+    reduction = Math.min(0.70, reduction);
+    const finalDmg = Math.max(1, Math.floor(dmg * (1 - reduction)));
+    h.lastDamageTime = this.elapsed;
+    h.hp = Math.max(0, h.hp - finalDmg);
     if (this.hunter.hp <= 0) {
       this.hunter.alive = false;
       this.phase = 'ended';
@@ -640,11 +663,12 @@ export class GameEngine {
 
   castHunterSkill(skill) {
     const h = this.hunter;
-    if (!h.alive || h.locked || h.stunTimer > 0) return { ok: false };
+    if (!h.alive || h.locked || (h.stunTimer > 0 && skill !== 'shadow_step')) return { ok: false };
+    const cdr = this.getHunterSkillCdMult();
 
     if (skill === 'frenzy') {
       if (h.frenzyCd > 0) return { ok: false, reason: '狂暴冷卻中' };
-      h.frenzyCd = SKILL_FRENZY_CD;
+      h.frenzyCd = Math.round(SKILL_FRENZY_CD * cdr * 10) / 10;
       h.frenzyTimer = SKILL_FRENZY_DUR;
       this.pushEvent('hunterSkill', { skill: 'frenzy', x: h.x, y: h.y });
       this.checkTalismanCounter();
@@ -652,7 +676,7 @@ export class GameEngine {
     }
     if (skill === 'shock') {
       if (h.shockCd > 0) return { ok: false, reason: '震懾冷卻中' };
-      h.shockCd = SKILL_SHOCK_CD;
+      h.shockCd = Math.round(SKILL_SHOCK_CD * cdr * 10) / 10;
       const shockRange = 6.5 * TILE_SIZE;
       let stunnedCount = 0;
       for (const room of this.rooms) {
@@ -670,6 +694,25 @@ export class GameEngine {
       this.checkTalismanCounter();
       return { ok: true };
     }
+    if (skill === 'shadow_step') {
+      if (h.shadowCd > 0) return { ok: false, reason: '暗影突襲冷卻中' };
+      h.shadowCd = Math.round(SKILL_SHADOW_CD * cdr * 10) / 10;
+      h.shadowTimer = SKILL_SHADOW_DUR;
+      h.stunTimer = 0;
+      h.rootTimer = 0;
+      this.pushEvent('hunterSkill', { skill: 'shadow_step', x: h.x, y: h.y });
+      return { ok: true };
+    }
+    if (skill === 'blood_siphon') {
+      if (h.siphonCd > 0) return { ok: false, reason: '嗜血汲取冷卻中' };
+      h.siphonCd = Math.round(SKILL_SIPHON_CD * cdr * 10) / 10;
+      h.siphonTimer = SKILL_SIPHON_DUR;
+      const instantHeal = Math.floor(h.maxHp * 0.18);
+      h.hp = Math.min(h.maxHp, h.hp + instantHeal);
+      this.pushEvent('hunterSkill', { skill: 'blood_siphon', x: h.x, y: h.y, heal: instantHeal });
+      this.checkTalismanCounter();
+      return { ok: true };
+    }
     return { ok: false };
   }
 
@@ -682,7 +725,9 @@ export class GameEngine {
       const dc = tileCenter(room.door[0], room.door[1]);
       if (dist(h.x, h.y, dc.x, dc.y) <= 5.5 * TILE_SIZE) {
         if (Math.random() < 0.30) {
-          h.stunTimer = Math.max(h.stunTimer, 3.0);
+          if (h.shadowTimer > 0) return;
+          const dur = h.lv >= 12 ? 1.5 : 3.0;
+          h.stunTimer = Math.max(h.stunTimer, dur);
           this.pushEvent('talismanStun', { roomId: room.id, x: h.x, y: h.y });
           return;
         }
@@ -694,10 +739,10 @@ export class GameEngine {
     const h = this.hunter;
     const scaled = Math.round(amount * (1 + h.buffs.hourglass * 0.20));
     h.xp += scaled;
-    while (h.lv < HUNTER_LEVELS.length - 1 && h.xp >= h.xpNext) {
+    while (h.xp >= h.xpNext) {
       h.xp -= h.xpNext;
       h.lv++;
-      const stats = HUNTER_LEVELS[h.lv];
+      const stats = getHunterLevelSpec(h.lv);
       const newMaxHp = this.getHunterEffectiveMaxHp();
       const hpGain = Math.max(0, newMaxHp - h.maxHp);
       h.maxHp = newMaxHp;
@@ -729,9 +774,10 @@ export class GameEngine {
     if (!def) return;
     let stacks = 1;
     if (drop.type === 'book') {
-      this.grantHunterXp(90);
+      this.grantHunterXp(140);
     } else {
-      if (h.buffs[drop.type] < 5) h.buffs[drop.type]++;
+      if (typeof h.buffs[drop.type] !== 'number') h.buffs[drop.type] = 0;
+      if (h.buffs[drop.type] < 6) h.buffs[drop.type]++;
       stacks = h.buffs[drop.type];
       if (drop.type === 'axe') {
         h.atk = this.getHunterEffectiveAtk();
@@ -787,8 +833,8 @@ export class GameEngine {
       pm.timer -= dt;
       if (pm.timer <= 0) {
         this.pendingMinions.splice(i, 1);
-        const mLv = clamp(pm.lv || 1, 1, MINION_LEVELS.length - 1);
-        const mSpec = MINION_LEVELS[mLv];
+        const mLv = Math.max(1, Math.floor(pm.lv || 1));
+        const mSpec = getMinionLevelSpec(mLv);
         this.minions.push({
           id: this.nextMinionId++,
           name: `${pm.name}·倀鬼`,
@@ -803,6 +849,7 @@ export class GameEngine {
           atk: mSpec.atk,
           speed: mSpec.speed,
           atkCd: 0,
+          hitCount: 0,
           aiTargetRoomId: null,
           aiPath: [],
           aiThinkCd: 0.4,
@@ -918,7 +965,9 @@ export class GameEngine {
       if (hasTrap && room.trapCd <= 0 && !this.hunter.locked && this.hunter.alive &&
           this.hunter.hp / this.hunter.maxHp <= 0.35 && hDistToDoor <= 5.5 * TILE_SIZE) {
         room.trapCd = 20;
-        this.hunter.rootTimer = Math.max(this.hunter.rootTimer, 3.5);
+        if (this.hunter.shadowTimer <= 0) {
+          this.hunter.rootTimer = Math.max(this.hunter.rootTimer, this.hunter.lv >= 12 ? 1.75 : 3.5);
+        }
         this.pushEvent('netTrap', { roomId: room.id, x: this.hunter.x, y: this.hunter.y });
       }
 
@@ -983,7 +1032,8 @@ export class GameEngine {
         if (targetEnt) {
           b.angle = Math.atan2(targetEnt.y - bc.y, targetEnt.x - bc.x);
           if (b.fireCd <= 0) {
-            b.fireCd = tSpec.rate / speedMult;
+            const dreadSlow = (this.hunter.alive && !this.hunter.locked && this.hunter.lv >= 9 && dist(bc.x, bc.y, this.hunter.x, this.hunter.y) <= 4.5 * TILE_SIZE) ? 0.80 : 1.0;
+            b.fireCd = tSpec.rate / Math.max(0.4, speedMult * dreadSlow);
             this.projectiles.push({
               id: this.nextProjId++,
               x: bc.x + Math.cos(b.angle) * 18,
@@ -1022,7 +1072,8 @@ export class GameEngine {
         if (p.targetKind === 'hunter') {
           if (this.damageHunter(p.dmg, p.ownerId, 'turret')) return;
         } else {
-          target.hp -= p.dmg;
+          const mRed = target.lv >= 3 ? 0.12 : 0;
+          target.hp -= Math.max(1, Math.floor(p.dmg * (1 - mRed)));
           if (target.hp <= 0) {
             const idx = this.minions.indexOf(target);
             if (idx !== -1) this.minions.splice(idx, 1);
@@ -1055,10 +1106,10 @@ export class GameEngine {
 
   grantMinionXp(m, amount) {
     m.xp += amount;
-    while (m.lv < MINION_LEVELS.length - 1 && m.xp >= m.xpNext) {
+    while (m.xp >= m.xpNext) {
       m.xp -= m.xpNext;
       m.lv += 1;
-      const spec = MINION_LEVELS[m.lv];
+      const spec = getMinionLevelSpec(m.lv);
       const hpRatio = m.maxHp > 0 ? m.hp / m.maxHp : 1;
       m.maxHp = spec.maxHp;
       m.hp = Math.min(m.maxHp, Math.ceil(m.maxHp * Math.min(1, hpRatio + 0.4)));
@@ -1072,6 +1123,9 @@ export class GameEngine {
   updateMinion(m, dt) {
     if (m.atkCd > 0) m.atkCd = Math.max(0, m.atkCd - dt);
     m.aiThinkCd -= dt;
+
+    const lanternMult = 1 + (this.hunter.buffs.soul_lantern || 0) * 0.15;
+    const effSpeed = Math.round(m.speed * lanternMult);
 
     const curTx = Math.floor(m.x / TILE_SIZE);
     const curTy = Math.floor(m.y / TILE_SIZE);
@@ -1095,27 +1149,46 @@ export class GameEngine {
         m.aiThinkCd = 0.8;
         m.aiPath = this.findPath(curTx, curTy, outside.tx, outside.ty, 'hunter');
       }
-      this.followPath(m, m.speed, dt, 'hunter');
+      this.followPath(m, effSpeed, dt, 'hunter');
     } else if (m.atkCd <= 0) {
       m.atkCd = 1.25;
+      m.hitCount = (m.hitCount || 0) + 1;
       const dc = tileCenter(targetRoom.door[0], targetRoom.door[1]);
       m.facing = Math.atan2(dc.y - m.y, dc.x - m.x);
+
+      let mDmg = Math.floor(m.atk * lanternMult);
+      const isCrit = (m.lv >= 6 && m.hitCount % 3 === 0);
+      if (isCrit) mDmg = Math.floor(mDmg * 1.5);
+      if (m.lv >= 9) mDmg += Math.floor(targetRoom.doorMaxHp * 0.01);
+
       if (targetRoom.shieldTimer <= 0) {
-        targetRoom.doorHp = Math.max(0, targetRoom.doorHp - m.atk);
+        targetRoom.doorHp = Math.max(0, targetRoom.doorHp - mDmg);
       }
-      this.grantHunterXp(4);
+      if (m.lv >= 12) {
+        m.hp = Math.min(m.maxHp, m.hp + Math.floor(m.maxHp * 0.02));
+      }
+      this.grantHunterXp(6);
       this.grantMinionXp(m, MINION_XP_DOOR_HIT);
       this.pushEvent('doorHit', {
         roomId: targetRoom.id,
-        dmg: targetRoom.shieldTimer > 0 ? 0 : m.atk,
+        dmg: targetRoom.shieldTimer > 0 ? 0 : mDmg,
         tx: targetRoom.door[0],
         ty: targetRoom.door[1],
+        ax: m.x,
+        ay: m.y,
+        isCrit,
+        isMinion: true,
       });
       if (targetRoom.doorHp <= 0) {
         targetRoom.doorBroken = true;
         targetRoom.doorClosed = false;
         this.grantMinionXp(m, MINION_XP_DOOR_BREAK);
-        this.pushEvent('doorBreak', { roomId: targetRoom.id, roomName: targetRoom.name });
+        this.pushEvent('doorBreak', {
+          roomId: targetRoom.id,
+          roomName: targetRoom.name,
+          tx: targetRoom.door[0],
+          ty: targetRoom.door[1],
+        });
       }
     }
   }
@@ -1174,19 +1247,40 @@ export class GameEngine {
     if (h.frenzyTimer > 0) h.frenzyTimer = Math.max(0, h.frenzyTimer - dt);
     if (h.frenzyCd > 0) h.frenzyCd = Math.max(0, h.frenzyCd - dt);
     if (h.shockCd > 0) h.shockCd = Math.max(0, h.shockCd - dt);
+    if (h.shadowTimer > 0) h.shadowTimer = Math.max(0, h.shadowTimer - dt);
+    if (h.shadowCd > 0) h.shadowCd = Math.max(0, h.shadowCd - dt);
+    if (h.siphonTimer > 0) h.siphonTimer = Math.max(0, h.siphonTimer - dt);
+    if (h.siphonCd > 0) h.siphonCd = Math.max(0, h.siphonCd - dt);
     if (h.stunTimer > 0) h.stunTimer = Math.max(0, h.stunTimer - dt);
     if (h.rootTimer > 0) h.rootTimer = Math.max(0, h.rootTimer - dt);
+    // Lv.3 Passive「厚皮耐打」: out-of-combat regen after 5s
+    if (h.lv >= 3 && (this.elapsed - (h.lastDamageTime || -99)) >= 5.0 && h.hp < h.maxHp) {
+      h.hp = Math.min(h.maxHp, h.hp + h.maxHp * 0.015 * dt);
+    }
 
     h.healing = false;
     for (const sp of HUNTER_SPAWNS) {
       const sc = tileCenter(sp.tx, sp.ty);
       if (dist(h.x, h.y, sc.x, sc.y) <= 1.9 * TILE_SIZE) {
         h.healing = true;
-        if (h.hp < h.maxHp) {
-          h.hp = Math.min(h.maxHp, h.hp + h.maxHp * 0.12 * dt);
-        }
         break;
       }
+    }
+    if (h.healing) {
+      h.healTickTimer = (h.healTickTimer || 0) + dt;
+      while (h.healTickTimer >= 0.5) {
+        h.healTickTimer -= 0.5;
+        if (h.hp < h.maxHp) {
+          const healAmt = Math.ceil(h.maxHp * 0.125);
+          const actual = Math.min(h.maxHp - h.hp, healAmt);
+          h.hp = Math.min(h.maxHp, h.hp + healAmt);
+          if (actual > 0) {
+            this.pushEvent('hunterHeal', { x: h.x, y: h.y, amt: Math.ceil(actual) });
+          }
+        }
+      }
+    } else {
+      h.healTickTimer = 0;
     }
 
     // Hallway drops pickup
@@ -1198,24 +1292,44 @@ export class GameEngine {
       }
     }
 
-    // Smash abandoned fixtures in unoccupied rooms for safe early XP!
+    // Smash abandoned fixtures in unoccupied rooms, OR destroy buildings on contact after door is broken!
     for (const room of this.rooms) {
-      if (room.ownerId !== null) continue;
-      for (const [key, b] of Object.entries(room.buildings)) {
-        if (!b.abandoned) continue;
-        const bc = tileCenter(b.tx, b.ty);
-        if (dist(h.x, h.y, bc.x, bc.y) <= 1.15 * TILE_SIZE) {
-          delete room.buildings[key];
-          this.grantHunterXp(HUNTER_XP_RELIC_SMASH);
-          this.pushEvent('relicSmash', { x: bc.x, y: bc.y, xp: HUNTER_XP_RELIC_SMASH });
-          break;
+      if (room.ownerId === null) {
+        for (const [key, b] of Object.entries(room.buildings)) {
+          if (!b.abandoned) continue;
+          const bc = tileCenter(b.tx, b.ty);
+          if (dist(h.x, h.y, bc.x, bc.y) <= 1.15 * TILE_SIZE) {
+            delete room.buildings[key];
+            this.grantHunterXp(HUNTER_XP_RELIC_SMASH);
+            this.pushEvent('relicSmash', { x: bc.x, y: bc.y, ax: h.x, ay: h.y, xp: HUNTER_XP_RELIC_SMASH });
+            break;
+          }
+        }
+      } else if (room.doorBroken) {
+        for (const [key, b] of Object.entries(room.buildings)) {
+          if (b.type === 'grave') continue;
+          const bc = tileCenter(b.tx, b.ty);
+          if (dist(h.x, h.y, bc.x, bc.y) <= 1.05 * TILE_SIZE) {
+            delete room.buildings[key];
+            this.grantHunterXp(HUNTER_XP_BUILDING_DESTROY);
+            this.pushEvent('buildingDestroyed', {
+              roomId: room.id,
+              buildingType: b.type,
+              x: bc.x,
+              y: bc.y,
+              ax: h.x,
+              ay: h.y,
+              xp: HUNTER_XP_BUILDING_DESTROY,
+            });
+            break;
+          }
         }
       }
     }
 
     if (h.stunTimer > 0) return;
 
-    const moveSpeed = h.frenzyTimer > 0 ? h.speed * 1.18 : h.speed;
+    const moveSpeed = h.speed * (h.frenzyTimer > 0 ? 1.18 : 1.0) * (h.shadowTimer > 0 ? 1.42 : 1.0);
     if (h.rootTimer <= 0) {
       if (h.isAI) {
         this.updateAiHunter(dt, moveSpeed);
@@ -1268,7 +1382,26 @@ export class GameEngine {
         if (hasFridge) interval *= 1.25;
         h.atkCd = interval;
 
-        const dmg = Math.floor(h.atk * (h.frenzyTimer > 0 ? 1.35 : 1.0));
+        h.hitCount = (h.hitCount || 0) + 1;
+        let dmg = Math.floor(h.atk * (h.frenzyTimer > 0 ? 1.35 : 1.0) * (h.siphonTimer > 0 ? 1.25 : 1.0));
+        let isCrit = false;
+        // Lv.6 Passive「破甲重擊」: every 3rd hit deals 1.6x crit
+        if (h.lv >= 6 && h.hitCount % 3 === 0) {
+          dmg = Math.floor(dmg * 1.6);
+          isCrit = true;
+        }
+        // Relic「雷暴核心」: every 4th hit deals 1.8x shock crit & suppresses room repair
+        if ((h.buffs.thunder_core || 0) > 0 && h.hitCount % 4 === 0) {
+          dmg = Math.floor(dmg * (1.55 + Math.min(0.6, h.buffs.thunder_core * 0.25)));
+          targetRoom.repairBurstTimer = Math.max(0, targetRoom.repairBurstTimer - 1.5);
+          isCrit = true;
+        }
+        // Relic「蝕鐵利爪」+ Lv.9 Passive「恐懼威壓」: % max-door-HP shred
+        const pctShred = (h.buffs.corrode_claw || 0) * 0.012 + (h.lv >= 9 ? 0.015 : 0);
+        if (pctShred > 0) {
+          dmg += Math.floor(targetRoom.doorMaxHp * pctShred);
+        }
+
         const dc = tileCenter(targetRoom.door[0], targetRoom.door[1]);
         h.facing = Math.atan2(dc.y - h.y, dc.x - h.x);
 
@@ -1282,6 +1415,12 @@ export class GameEngine {
 
         if (targetRoom.shieldTimer <= 0) {
           targetRoom.doorHp = Math.max(0, targetRoom.doorHp - dmg);
+          // Lifesteal:「吸血尖牙」+「嗜血汲取」+ Lv.12「夢魘降臨」
+          let healAmt = 0;
+          if ((h.buffs.vamp_fang || 0) > 0) healAmt += Math.floor(h.maxHp * 0.015 * h.buffs.vamp_fang);
+          if (h.siphonTimer > 0) healAmt += Math.floor(dmg * 0.45);
+          if (h.lv >= 12) healAmt += Math.floor(h.maxHp * 0.02);
+          if (healAmt > 0) h.hp = Math.min(h.maxHp, h.hp + healAmt);
         }
 
         if (hasSpikes) {
@@ -1296,12 +1435,21 @@ export class GameEngine {
           dmg: targetRoom.shieldTimer > 0 ? 0 : dmg,
           tx: targetRoom.door[0],
           ty: targetRoom.door[1],
+          ax: h.x,
+          ay: h.y,
+          isCrit,
+          isMinion: false,
         });
 
         if (targetRoom.doorHp <= 0) {
           targetRoom.doorBroken = true;
           targetRoom.doorClosed = false;
-          this.pushEvent('doorBreak', { roomId: targetRoom.id, roomName: targetRoom.name });
+          this.pushEvent('doorBreak', {
+            roomId: targetRoom.id,
+            roomName: targetRoom.name,
+            tx: targetRoom.door[0],
+            ty: targetRoom.door[1],
+          });
         }
       }
     }
@@ -1660,10 +1808,14 @@ export class GameEngine {
     } else if (h.aiThinkCd <= 0) {
       // Human-paced skill casting through the exact same handleCommand pipeline
       h.aiThinkCd = 1.15 + Math.random() * 0.65;
-      if (h.frenzyCd <= 0 && targetRoom.doorHp > h.atk * 2.5) {
+      if (h.siphonCd <= 0 && h.hp / h.maxHp < 0.62) {
+        this.handleCommand(h.id, { type: 'hunterSkill', skill: 'blood_siphon' });
+      } else if (h.frenzyCd <= 0 && targetRoom.doorHp > h.atk * 2.5) {
         this.handleCommand(h.id, { type: 'hunterSkill', skill: 'frenzy' });
       } else if (h.shockCd <= 0 && h.hp / h.maxHp < 0.78) {
         this.handleCommand(h.id, { type: 'hunterSkill', skill: 'shock' });
+      } else if (h.shadowCd <= 0 && (h.rootTimer > 0 || h.hp / h.maxHp < 0.45)) {
+        this.handleCommand(h.id, { type: 'hunterSkill', skill: 'shadow_step' });
       }
     }
   }
@@ -1720,6 +1872,10 @@ export class GameEngine {
         frenzyTimer: Math.round(this.hunter.frenzyTimer * 10) / 10,
         frenzyCd: Math.round(this.hunter.frenzyCd * 10) / 10,
         shockCd: Math.round(this.hunter.shockCd * 10) / 10,
+        shadowTimer: Math.round(this.hunter.shadowTimer * 10) / 10,
+        shadowCd: Math.round(this.hunter.shadowCd * 10) / 10,
+        siphonTimer: Math.round(this.hunter.siphonTimer * 10) / 10,
+        siphonCd: Math.round(this.hunter.siphonCd * 10) / 10,
         stunTimer: Math.round(this.hunter.stunTimer * 10) / 10,
         rootTimer: Math.round(this.hunter.rootTimer * 10) / 10,
         healing: this.hunter.healing,

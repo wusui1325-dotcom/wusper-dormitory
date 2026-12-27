@@ -1,12 +1,12 @@
 import {
   TILE_SIZE, ROOM_DEFS,
   BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
-  GADGET_DEFS, MYSTERY_BOX_COST,
+  GADGET_DEFS, MYSTERY_BOX_COST, HUNTER_PASSIVES,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterTitle,
-} from './constants.js?v=20261227-6';
-import { GameEngine } from './engine.js?v=20261227-6';
-import { GameRenderer } from './renderer.js?v=20261227-6';
-import { sound } from './audio.js?v=20261227-6';
+} from './constants.js?v=20261227-7';
+import { GameEngine } from './engine.js?v=20261227-7';
+import { GameRenderer } from './renderer.js?v=20261227-7';
+import { sound } from './audio.js?v=20261227-7';
 
 const $ = (id) => document.getElementById(id);
 
@@ -610,8 +610,10 @@ function processEvents(events) {
     } else if (ev.type === 'doorHit') {
       const px = (ev.tx + 0.5) * TILE_SIZE;
       const py = (ev.ty + 0.5) * TILE_SIZE;
+      renderer.addAttackSlash(ev.ax, ev.ay, px, py, !!ev.isCrit, !!ev.isMinion);
+      renderer.triggerDoorHit(ev.roomId, px, py, ev.dmg, !!ev.isCrit);
       if (ev.dmg > 0) {
-        renderer.addFloater(px, py - 10, `-${ev.dmg}`, '#e06c6c');
+        renderer.addFloater(px, py - 10, ev.isCrit ? `暴擊 -${ev.dmg}` : `-${ev.dmg}`, ev.isCrit ? '#ffb454' : '#e06c6c');
       } else {
         renderer.addFloater(px, py - 10, '免疫', '#d4af64');
       }
@@ -621,12 +623,28 @@ function processEvents(events) {
       }
     } else if (ev.type === 'doorBreak') {
       sound.playDoorBreak();
+      if (typeof ev.tx === 'number' && typeof ev.ty === 'number') {
+        const px = (ev.tx + 0.5) * TILE_SIZE;
+        const py = (ev.ty + 0.5) * TILE_SIZE;
+        renderer.addBurstParticles(px, py, '#c88c54', 22);
+        renderer.addShockwave(px, py, 56, 'rgba(216, 132, 72, 0.8)');
+      }
       pushFeed(`${ev.roomName} 房門已被摧毀！`, true);
+    } else if (ev.type === 'buildingDestroyed') {
+      const pan = Math.max(-0.75, Math.min(0.75, (ev.x - renderer.cam.x) / 480));
+      sound.playDoorHit(pan);
+      renderer.addAttackSlash(ev.ax, ev.ay, ev.x, ev.y, false, false);
+      renderer.addBurstParticles(ev.x, ev.y, '#d49a62', 16);
+      renderer.addFloater(ev.x, ev.y - 16, `破壞 +${ev.xp || 26} XP`, '#e8b672');
+    } else if (ev.type === 'hunterHeal') {
+      renderer.addFloater(ev.x, ev.y - 28, `+${ev.amt} HP`, '#6ee7b7');
+      renderer.addShockwave(ev.x, ev.y, 44, 'rgba(110, 231, 183, 0.65)');
     } else if (ev.type === 'sleeperKilled') {
       sound.playKill();
       const extra = ev.destroyedCount > 0 ? `（摧毀 ${ev.destroyedCount} 設施 +${ev.xpGained} XP）` : '';
       const cond = ev.condolence > 0 ? ` · 節哀順變 +${ev.condolence} 金` : '';
       pushFeed(`${ev.name} 已被獵夢者淘汰！${extra}${cond}`, true);
+      renderer.addBurstParticles(ev.x, ev.y, '#d85b5b', 20);
       renderer.addFloater(ev.x, ev.y - 16, `淘汰 +${ev.xpGained || 150} XP`, '#d85b5b');
       if (ev.sleeperId === playerId) {
         closeTileModal();
@@ -647,6 +665,8 @@ function processEvents(events) {
       renderer.addFloater(ev.x, ev.y - 16, '擊退倀鬼', '#d4af64');
     } else if (ev.type === 'relicSmash') {
       sound.playDoorHit();
+      renderer.addAttackSlash(ev.ax, ev.ay, ev.x, ev.y, false, false);
+      renderer.addBurstParticles(ev.x, ev.y, '#d4b272', 14);
       pushFeed(`獵夢者砸毀空房遺留設施，獲得 +${ev.xp} XP`);
       renderer.addFloater(ev.x, ev.y - 16, `+${ev.xp} XP`, '#e8c488');
     } else if (ev.type === 'mysteryResult') {
@@ -667,6 +687,12 @@ function processEvents(events) {
       } else if (ev.skill === 'shock') {
         pushFeed('獵夢者發動「猛鬼震懾」，周圍炮台眩暈！', true);
         renderer.addShockwave(ev.x, ev.y, 6.5 * TILE_SIZE, 'rgba(180, 60, 60, 0.75)');
+      } else if (ev.skill === 'shadow_step') {
+        pushFeed('獵夢者發動「暗影突襲」，高速突進且免疫控制！', true);
+        renderer.addShockwave(ev.x, ev.y, 120, 'rgba(110, 130, 175, 0.8)');
+      } else if (ev.skill === 'blood_siphon') {
+        pushFeed(`獵夢者發動「嗜血汲取」，立即回復 ${ev.heal || 0} HP 並附帶吸血！`, true);
+        renderer.addShockwave(ev.x, ev.y, 135, 'rgba(205, 52, 68, 0.85)');
       }
     } else if (ev.type === 'talismanStun') {
       pushFeed('符咒彈射器觸發！獵夢者被定身 3 秒');
@@ -746,8 +772,19 @@ function updateHud(state) {
     setText('hud-hhp', `${Math.ceil(h.hp)} / ${h.maxHp}`);
     setText('hud-hxp', `${Math.floor(h.xp)} / ${h.xpNext}`);
     setText('hud-hkills', `${h.kills} / 6`);
-    const st = h.locked ? '禁錮中' : (h.healing ? '回血中' : (h.frenzyTimer > 0 ? '狂暴中' : '狩獵中'));
+    const st = h.locked ? '禁錮中'
+      : (h.shadowTimer > 0 ? '暗影突襲'
+      : (h.siphonTimer > 0 ? '嗜血汲取'
+      : (h.frenzyTimer > 0 ? '狂暴中'
+      : (h.healing ? '回血中' : '狩獵中'))));
     setText('hud-hstate', st);
+
+    const unlockedPassives = HUNTER_PASSIVES.filter(p => h.lv >= p.lv).map(p => p.name);
+    const gearStacks = Object.values(h.buffs || {}).reduce((acc, v) => acc + (v || 0), 0);
+    const passiveTxt = unlockedPassives.length > 0
+      ? `被動：${unlockedPassives.join(' / ')} · 裝備 ${gearStacks} 層`
+      : `被動：Lv.3 解鎖厚皮耐打 · 裝備 ${gearStacks} 層`;
+    setText('hud-hunter-passives', passiveTxt);
 
     const hpPct = Math.max(0, Math.min(100, (h.hp / Math.max(1, h.maxHp)) * 100));
     $('hud-hhp-bar').style.width = hpPct.toFixed(1) + '%';
@@ -761,10 +798,16 @@ function updateHud(state) {
 
     const btnF = $('act-skill-frenzy');
     const btnS = $('act-skill-shock');
+    const btnSh = $('act-skill-shadow');
+    const btnSi = $('act-skill-siphon');
     btnF.disabled = h.locked || h.frenzyCd > 0 || !h.alive;
     btnS.disabled = h.locked || h.shockCd > 0 || !h.alive;
+    btnSh.disabled = h.locked || h.shadowCd > 0 || !h.alive;
+    btnSi.disabled = h.locked || h.siphonCd > 0 || !h.alive;
     setText('lbl-frenzy-cd', h.locked ? '禁錮' : (h.frenzyCd > 0 ? `${Math.ceil(h.frenzyCd)}s` : '就緒'));
     setText('lbl-shock-cd', h.locked ? '禁錮' : (h.shockCd > 0 ? `${Math.ceil(h.shockCd)}s` : '就緒'));
+    setText('lbl-shadow-cd', h.locked ? '禁錮' : (h.shadowCd > 0 ? `${Math.ceil(h.shadowCd)}s` : '就緒'));
+    setText('lbl-siphon-cd', h.locked ? '禁錮' : (h.siphonCd > 0 ? `${Math.ceil(h.siphonCd)}s` : '就緒'));
   } else {
     const me = state.sleepers.find(s => s.id === playerId);
     if (!me) return;
@@ -900,7 +943,7 @@ function renderBedPanel(container, me, room) {
   const curSprite = getBedSpriteKey(room.bedLv);
   const nextSprite = next ? getBedSpriteKey(room.bedLv + 1) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261227-6" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261227-7" alt="" title="升級後新外觀" />`
     : '';
 
   let nextInfo = '已達最高等級';
@@ -920,7 +963,7 @@ function renderBedPanel(container, me, room) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261227-6" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261227-7" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${cur.name} (Lv.${room.bedLv})</strong>
         <div>目前產出：+${cur.gps} 金/秒${room.hasGrave ? '（聚財 +20%）' : ''}</div>
@@ -948,7 +991,7 @@ function renderDoorPanel(container, me, room) {
   const curSprite = room.doorBroken ? 'door_broken' : getDoorSpriteKey(room.doorLv);
   const nextSprite = (!room.doorBroken && next) ? getDoorSpriteKey(room.doorLv + 1) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261227-6" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261227-7" alt="" title="升級後新外觀" />`
     : '';
 
   const curHp = Math.ceil(room.doorHp);
@@ -972,7 +1015,7 @@ function renderDoorPanel(container, me, room) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261227-6" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261227-7" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${cur.name} (Lv.${room.doorLv})</strong>
         <div>剩餘血量：${room.doorBroken ? '已摧毀' : `${curHp} / ${maxHp} (${Math.round(pct)}%)`}</div>
@@ -1020,28 +1063,28 @@ function renderBuildList(container, tx, ty, me, room) {
       label: '基礎設施與產礦',
       items: [
         {
-          type: 'turret', name: '防禦炮台', img: '/assets/turret.png?v=20261227-6',
+          type: 'turret', name: '防禦炮台', img: '/assets/turret.png?v=20261227-7',
           cost: `${TURRET_LEVELS[1].costGold} 金`,
           desc: `自動鎖定並射擊獵夢者與倀鬼（傷害 ${TURRET_LEVELS[1].dmg}，升級進化模型）`,
           can: me.gold >= TURRET_LEVELS[1].costGold,
           btnLabel: me.gold >= TURRET_LEVELS[1].costGold ? '建造' : '不足',
         },
         {
-          type: 'console', name: '遊戲機（發電）', img: '/assets/console.png?v=20261227-6',
+          type: 'console', name: '遊戲機（發電）', img: '/assets/console.png?v=20261227-7',
           cost: `${CONSOLE_LEVELS[1].costGold} 金`,
           desc: room.bedLv < 4 ? '需要床鋪 Lv.4 解鎖' : '持續產出電力（5 階段獨立模型）',
           can: room.bedLv >= 4 && me.gold >= CONSOLE_LEVELS[1].costGold,
           btnLabel: room.bedLv < 4 ? '未解鎖' : (me.gold >= CONSOLE_LEVELS[1].costGold ? '建造' : '不足'),
         },
         {
-          type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png?v=20261227-6',
+          type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png?v=20261227-7',
           cost: `${REPAIR_LEVELS[1].costPower} 電`,
           desc: '每秒自動修復房門 2% 最大血量（可升級至 3.5%）',
           can: repairCount < 4 && me.power >= REPAIR_LEVELS[1].costPower,
           btnLabel: repairCount >= 4 ? '已滿' : (me.power >= REPAIR_LEVELS[1].costPower ? '建造' : '不足'),
         },
         {
-          type: 'mine', name: '銅礦開採機', img: '/assets/mine.png?v=20261227-6',
+          type: 'mine', name: '銅礦開採機', img: '/assets/mine.png?v=20261227-7',
           cost: `${MINE_LEVELS[1].costPower} 電`,
           desc: '每秒產出 +8 金幣，可升級為銀/金/鑽石礦機',
           can: me.power >= MINE_LEVELS[1].costPower,
@@ -1055,7 +1098,7 @@ function renderBuildList(container, tx, ty, me, room) {
         const built = room.buildings.some(b => b.type === g.id);
         const can = !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0);
         return {
-          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261227-6`,
+          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261227-7`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can,
@@ -1069,7 +1112,7 @@ function renderBuildList(container, tx, ty, me, room) {
         const built = room.buildings.some(b => b.type === g.id);
         const can = !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0);
         return {
-          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261227-6`,
+          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261227-7`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can,
@@ -1170,7 +1213,7 @@ function renderUpgradePanel(container, b, me, room) {
   const curSprite = getBuildingSpriteKey(b.type, b.lv);
   const nextSprite = next ? getBuildingSpriteKey(b.type, b.lv + 1) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261227-6" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261227-7" alt="" title="升級後新外觀" />`
     : '';
 
   const canRollMystery = b.type === 'mystery_box' && room.mysteryCd <= 0 && me.gold >= MYSTERY_BOX_COST;
@@ -1180,7 +1223,7 @@ function renderUpgradePanel(container, b, me, room) {
 
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261227-6" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261227-7" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${title}</strong>
         <div>${statDesc}</div>
@@ -1261,6 +1304,8 @@ $('act-repair-door').addEventListener('click', () => {
 });
 $('act-skill-frenzy').addEventListener('click', () => sendCmd({ type: 'hunterSkill', skill: 'frenzy' }));
 $('act-skill-shock').addEventListener('click', () => sendCmd({ type: 'hunterSkill', skill: 'shock' }));
+$('act-skill-shadow').addEventListener('click', () => sendCmd({ type: 'hunterSkill', skill: 'shadow_step' }));
+$('act-skill-siphon').addEventListener('click', () => sendCmd({ type: 'hunterSkill', skill: 'blood_siphon' }));
 
 $('btn-zoom-in').addEventListener('click', () => {
   sound.playUiClick();
@@ -1298,6 +1343,10 @@ window.addEventListener('keydown', (e) => {
     sendCmd({ type: 'hunterSkill', skill: 'frenzy' });
   } else if (e.code === 'KeyE' && myRole === 'hunter') {
     sendCmd({ type: 'hunterSkill', skill: 'shock' });
+  } else if (e.code === 'KeyR' && myRole === 'hunter') {
+    sendCmd({ type: 'hunterSkill', skill: 'shadow_step' });
+  } else if (e.code === 'KeyF' && myRole === 'hunter') {
+    sendCmd({ type: 'hunterSkill', skill: 'blood_siphon' });
   } else if (e.code === 'Escape') {
     closeTileModal();
   }

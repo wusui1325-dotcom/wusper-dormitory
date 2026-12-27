@@ -6,9 +6,9 @@ import {
   HUNTER_DROP_DEFS,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   createMapGrid,
-} from './constants.js?v=20261227-6';
+} from './constants.js?v=20261227-7';
 
-const VER = '20261227-3';
+const VER = '20261227-7';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
@@ -71,6 +71,12 @@ const ASSET_FILES = {
   drop_hourglass: V('/assets/drop_hourglass.png'),
   drop_book: V('/assets/drop_book.png'),
   drop_boots: V('/assets/drop_boots.png'),
+  drop_vamp: V('/assets/drop_vamp.png'),
+  drop_cloak: V('/assets/drop_cloak.png'),
+  drop_claw: V('/assets/drop_claw.png'),
+  drop_lantern: V('/assets/drop_lantern.png'),
+  drop_charm: V('/assets/drop_charm.png'),
+  drop_core: V('/assets/drop_core.png'),
   // Seamless floors & walls
   floor_room: V('/assets/floor_room.jpg'),
   floor_hall: V('/assets/floor_hall.jpg'),
@@ -116,6 +122,9 @@ export class GameRenderer {
     this.popAnims = new Map();
     this.shockwaves = [];
     this.arcs = [];
+    this.slashes = [];
+    this.doorHits = new Map();
+    this.particles = [];
     this.smoothPos = new Map();
 
     this.loadAssets();
@@ -301,6 +310,57 @@ export class GameRenderer {
     this.arcs.push({ fx, fy, tx, ty, life: 0.25, maxLife: 0.25 });
   }
 
+  addAttackSlash(ax, ay, txPx, tyPx, isCrit = false, isMinion = false) {
+    const angle = (typeof ax === 'number' && typeof ay === 'number')
+      ? Math.atan2(tyPx - ay, txPx - ax)
+      : -Math.PI / 4;
+    const dur = isCrit ? 0.30 : 0.23;
+    this.slashes.push({
+      x: txPx,
+      y: tyPx,
+      angle,
+      isCrit,
+      isMinion,
+      life: dur,
+      maxLife: dur,
+    });
+    if (this.slashes.length > 36) this.slashes.shift();
+  }
+
+  triggerDoorHit(roomId, px, py, dmg, isCrit = false) {
+    const dur = isCrit ? 0.26 : 0.20;
+    this.doorHits.set(roomId, {
+      t: 0,
+      dur,
+      intensity: isCrit ? 6.5 : 4.2,
+      blocked: dmg <= 0,
+      isCrit,
+    });
+    const sparkColor = dmg <= 0 ? '#e5c16c' : (isCrit ? '#ff9f5a' : '#e27d60');
+    this.addBurstParticles(px, py, sparkColor, isCrit ? 14 : 9);
+  }
+
+  addBurstParticles(px, py, color = '#d9a46c', count = 12) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 48 + Math.random() * 140;
+      const life = 0.24 + Math.random() * 0.28;
+      this.particles.push({
+        x: px + (Math.random() - 0.5) * 10,
+        y: py + (Math.random() - 0.5) * 10,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        size: 2.2 + Math.random() * 2.8,
+        color,
+        life,
+        maxLife: life,
+      });
+    }
+    if (this.particles.length > 260) {
+      this.particles.splice(0, this.particles.length - 260);
+    }
+  }
+
   resize() {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
@@ -409,6 +469,24 @@ export class GameRenderer {
     for (let i = this.arcs.length - 1; i >= 0; i--) {
       this.arcs[i].life -= dt;
       if (this.arcs[i].life <= 0) this.arcs.splice(i, 1);
+    }
+    for (let i = this.slashes.length - 1; i >= 0; i--) {
+      this.slashes[i].life -= dt;
+      if (this.slashes[i].life <= 0) this.slashes.splice(i, 1);
+    }
+    for (const [rid, hit] of this.doorHits.entries()) {
+      hit.t += dt;
+      if (hit.t >= hit.dur) this.doorHits.delete(rid);
+    }
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i];
+      pt.life -= dt;
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      const drag = Math.exp(-5.5 * dt);
+      pt.vx *= drag;
+      pt.vy *= drag;
+      if (pt.life <= 0) this.particles.splice(i, 1);
     }
     for (const [k, anim] of this.popAnims.entries()) {
       anim.t += dt;
@@ -574,7 +652,7 @@ export class GameRenderer {
       const isMine = showUpgradeHighlights && mySleeper.roomId === rState.id;
 
       this.drawDoor(ctx, def, rState, isMine && this.canUpgradeDoor(mySleeper, rState), upPulse);
-      this.drawBed(ctx, def, rState, state, isMine && this.canUpgradeBed(mySleeper, rState), upPulse);
+      this.drawBed(ctx, def, rState, state, isMine && this.canUpgradeBed(mySleeper, rState), upPulse, myPlayerId);
 
       for (const b of rState.buildings) {
         const canUp = isMine && this.canUpgradeBuilding(b, mySleeper, rState);
@@ -639,7 +717,50 @@ export class GameRenderer {
       }
     }
 
-    // 9. Shockwaves & Floating Combat Text
+    // 9. Attack Slashes, Debris Particles, Shockwaves & Floating Combat Text
+    for (const sl of this.slashes) {
+      if (sl.x < visL || sl.x > visR || sl.y < visT || sl.y > visB) continue;
+      const p = 1 - (sl.life / sl.maxLife);
+      const alpha = Math.max(0, 1 - p * p);
+      const r = (sl.isCrit ? 34 : 26) * (0.75 + 0.35 * p);
+      ctx.save();
+      ctx.translate(sl.x, sl.y);
+      ctx.rotate(sl.angle);
+      ctx.globalAlpha = alpha;
+      const mainCol = sl.isCrit ? '#ffb454' : (sl.isMinion ? '#d96b96' : '#e05252');
+      const coreCol = sl.isCrit ? '#fff3d6' : '#ffd8d8';
+      const offsets = [-9, 0, 9];
+      for (let k = 0; k < offsets.length; k++) {
+        const oy = offsets[k];
+        const span = 1.15 - Math.abs(k - 1) * 0.22;
+        const startA = -span * (1 - p * 0.35);
+        const endA = span * Math.min(1, p * 2.2 + 0.25);
+        ctx.strokeStyle = mainCol;
+        ctx.lineWidth = (sl.isCrit ? 4.2 : 3.0) * (1 - p * 0.45);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(-8, oy, r, startA, endA);
+        ctx.stroke();
+
+        ctx.strokeStyle = coreCol;
+        ctx.lineWidth = (sl.isCrit ? 1.8 : 1.3) * (1 - p * 0.5);
+        ctx.beginPath();
+        ctx.arc(-8, oy, r, startA + 0.08, endA);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    for (const pt of this.particles) {
+      if (pt.x < visL || pt.x > visR || pt.y < visT || pt.y > visB) continue;
+      const alpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = pt.color;
+      ctx.fillRect(pt.x - pt.size * 0.5, pt.y - pt.size * 0.5, pt.size, pt.size);
+      ctx.restore();
+    }
+
     for (const sw of this.shockwaves) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife);
@@ -829,8 +950,28 @@ export class GameRenderer {
 
     const spriteKey = getDoorSpriteKey(rState.doorLv);
     const img = this.images[spriteKey];
+    const hit = this.doorHits.get(rState.id);
+    let shakeX = 0;
+    let shakeY = 0;
+    let hitAlpha = 0;
+    if (hit) {
+      const prog = hit.t / hit.dur;
+      const damp = 1 - prog;
+      const osc = Math.sin(hit.t * 68);
+      if (horiz) {
+        shakeY = osc * hit.intensity * damp;
+        shakeX = Math.cos(hit.t * 52) * hit.intensity * 0.35 * damp;
+      } else {
+        shakeX = osc * hit.intensity * damp;
+        shakeY = Math.cos(hit.t * 52) * hit.intensity * 0.35 * damp;
+      }
+      hitAlpha = Math.max(0, damp);
+    }
 
     ctx.save();
+    if (shakeX !== 0 || shakeY !== 0) {
+      ctx.translate(shakeX, shakeY);
+    }
     if (img) {
       ctx.save();
       ctx.translate(cx, cy);
@@ -841,6 +982,20 @@ export class GameRenderer {
       ctx.fillStyle = '#5f6870';
       if (horiz) ctx.fillRect(px + 2, py + 16, TILE_SIZE - 4, 24);
       else ctx.fillRect(px + 16, py + 2, 24, TILE_SIZE - 4);
+    }
+
+    if (hit && hitAlpha > 0.02) {
+      ctx.save();
+      ctx.fillStyle = hit.blocked
+        ? `rgba(228, 192, 108, ${(0.38 * hitAlpha).toFixed(3)})`
+        : (hit.isCrit ? `rgba(255, 168, 76, ${(0.52 * hitAlpha).toFixed(3)})` : `rgba(235, 92, 82, ${(0.44 * hitAlpha).toFixed(3)})`);
+      ctx.fillRect(px + 3, py + 3, TILE_SIZE - 6, TILE_SIZE - 6);
+      ctx.strokeStyle = hit.blocked
+        ? `rgba(255, 232, 166, ${(0.9 * hitAlpha).toFixed(3)})`
+        : `rgba(255, 224, 210, ${(0.88 * hitAlpha).toFixed(3)})`;
+      ctx.lineWidth = hit.isCrit ? 2.6 : 1.8;
+      ctx.strokeRect(px + 2, py + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+      ctx.restore();
     }
 
     if (canUpgrade) {
@@ -873,7 +1028,7 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  drawBed(ctx, def, rState, state, canUpgrade, upPulse) {
+  drawBed(ctx, def, rState, state, canUpgrade, upPulse, myPlayerId) {
     const [bx, by] = def.bed;
     const px = bx * TILE_SIZE;
     const py = by * TILE_SIZE;
@@ -921,6 +1076,30 @@ export class GameRenderer {
       ctx.font = '700 10px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(`床 Lv.${rState.bedLv}`, px + TILE_SIZE / 2, py + TILE_SIZE - 5);
+
+      // Sleeper name tag directly above head while in bed
+      const isMe = owner.id === myPlayerId;
+      ctx.font = '600 11px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      const nameText = owner.name;
+      const tw = ctx.measureText(nameText).width;
+      const pw = Math.max(36, tw + 12);
+      const ph = 16;
+      const cx = px + TILE_SIZE / 2;
+      const ny = py - 15;
+      ctx.fillStyle = 'rgba(11, 14, 19, 0.84)';
+      ctx.strokeStyle = isMe ? 'rgba(218, 178, 102, 0.72)' : 'rgba(180, 192, 208, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(cx - pw / 2, ny, pw, ph, 5);
+      } else {
+        ctx.rect(cx - pw / 2, ny, pw, ph);
+      }
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isMe ? '#ebd299' : '#e8e5de';
+      ctx.fillText(nameText, cx, ny + 12);
     }
     ctx.restore();
   }

@@ -15,6 +15,45 @@ function cryptoRandInt(max) {
   return val % max;
 }
 
+// True cryptographic multi-entropy Hunter draw:
+// Generates independent 256-bit CSPRNG + SHA-256 mixed tickets for every seated player,
+// eliminating modulo bias, seat-order bias, join-order bias, and ready-order bias.
+async function drawTrueRandomHunter(seated) {
+  if (seated.length <= 1) return seated[0];
+  const roundSalt = new Uint8Array(32);
+  crypto.getRandomValues(roundSalt);
+  const enc = new TextEncoder();
+
+  // Independent 256-bit ticket per player
+  const scored = [];
+  for (const m of seated) {
+    const personalBytes = new Uint8Array(32);
+    crypto.getRandomValues(personalBytes);
+    const meta = enc.encode(`${crypto.randomUUID()}|${Date.now()}|${Math.floor((typeof performance !== 'undefined' ? performance.now() : 0) * 1000)}|${m.id}`);
+    const material = new Uint8Array(roundSalt.length + personalBytes.length + meta.length);
+    material.set(roundSalt, 0);
+    material.set(personalBytes, roundSalt.length);
+    material.set(meta, roundSalt.length + personalBytes.length);
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', material));
+    // Convert 256-bit digest to exact BigInt for collision-free comparison
+    let ticket = 0n;
+    for (let i = 0; i < digest.length; i++) {
+      ticket = (ticket << 8n) | BigInt(digest[i]);
+    }
+    scored.push({ member: m, ticket });
+  }
+
+  // Sort by 256-bit cryptographic ticket (pure uniform permutation of all N players)
+  scored.sort((a, b) => (a.ticket < b.ticket ? -1 : (a.ticket > b.ticket ? 1 : 0)));
+
+  // Pick using an additional unbiased CSPRNG index over the cryptographically permuted list
+  const winnerIdx = cryptoRandInt(scored.length);
+  return {
+    hunter: scored[winnerIdx].member,
+    shuffled: scored.map(s => s.member),
+  };
+}
+
 export class MatchmakerDO {
   constructor(state, env) {
     this.state = state;
@@ -171,33 +210,30 @@ export class MatchmakerDO {
 
     const roomId = crypto.randomUUID().slice(0, 12);
 
-    // CSPRNG Fisher-Yates shuffle + unbiased CSPRNG draw so every player has an exact uniform 1/N chance
-    const order = seated.slice();
-    for (let i = order.length - 1; i > 0; i--) {
-      const j = cryptoRandInt(i + 1);
-      const tmp = order[i];
-      order[i] = order[j];
-      order[j] = tmp;
-    }
-    const hunterId = order[cryptoRandInt(order.length)].id;
+    // True cryptographic 256-bit multi-entropy draw: exact uniform 1/N chance across all seated players
+    const { hunter, shuffled } = await drawTrueRandomHunter(seated);
+    const hunterId = hunter.id;
+    const hunterSpawnIdx = cryptoRandInt(4);
 
-    const humanPlayers = seated.map((m) => ({
+    // Use cryptographically shuffled order so sleeper spawn points are also truly randomized
+    const humanPlayers = shuffled.map((m) => ({
       id: m.id,
       name: m.name,
       role: m.id === hunterId ? 'hunter' : 'sleeper',
     }));
+    const roleById = new Map(humanPlayers.map(p => [p.id, p.role]));
 
     const id = this.env.GAME_ROOM.idFromName(roomId);
     const stub = this.env.GAME_ROOM.get(id);
     await stub.fetch('https://internal/init', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ roomId, humanPlayers }),
+      body: JSON.stringify({ roomId, humanPlayers, hunterSpawnIdx }),
     });
 
     for (let i = 0; i < seated.length; i++) {
       const m = seated[i];
-      const role = humanPlayers[i].role;
+      const role = roleById.get(m.id);
       try {
         m.ws.send(JSON.stringify({
           type: 'matched',
@@ -234,6 +270,7 @@ export class GameRoomDO {
       this.engine = new GameEngine({
         mode: 'online',
         humanPlayers: this.humanPlayers,
+        hunterSpawnIdx: typeof body.hunterSpawnIdx === 'number' ? body.hunterSpawnIdx : cryptoRandInt(4),
         aiDifficulty: 'normal',
       });
       this.startLoop();
