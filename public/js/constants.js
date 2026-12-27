@@ -462,19 +462,19 @@ export const HUNTER_PASSIVES = [
 // Early game: thick HP, moderate-low ATK. Late game: powerful exponential scaling with NO level cap!
 export const HUNTER_LEVELS = [
   null,
-  { lv: 1,  maxHp: 780,     atk: 9,     xpNext: 75,   speed: 155 },
-  { lv: 2,  maxHp: 1350,    atk: 15,    xpNext: 130,  speed: 159 },
-  { lv: 3,  maxHp: 2350,    atk: 27,    xpNext: 200,  speed: 163 },
-  { lv: 4,  maxHp: 4100,    atk: 52,    xpNext: 560,  speed: 167 },
-  { lv: 5,  maxHp: 7400,    atk: 135,   xpNext: 780,  speed: 172 },
-  { lv: 6,  maxHp: 13500,   atk: 290,   xpNext: 980,  speed: 176 },
-  { lv: 7,  maxHp: 25000,   atk: 600,   xpNext: 1180, speed: 180 },
-  { lv: 8,  maxHp: 46000,   atk: 1220,  xpNext: 1320, speed: 184 },
-  { lv: 9,  maxHp: 85000,   atk: 2450,  xpNext: 1520, speed: 188 },
-  { lv: 10, maxHp: 158000,  atk: 4850,  xpNext: 1780, speed: 192 },
-  { lv: 11, maxHp: 295000,  atk: 9600,  xpNext: 2100, speed: 196 },
-  { lv: 12, maxHp: 550000,  atk: 19000, xpNext: 2500, speed: 200 },
-  { lv: 13, maxHp: 1020000, atk: 37500, xpNext: 2980, speed: 205 },
+  { lv: 1,  maxHp: 700,     atk: 8,     xpNext: 75,   speed: 152 },
+  { lv: 2,  maxHp: 1220,    atk: 14,    xpNext: 130,  speed: 156 },
+  { lv: 3,  maxHp: 2100,    atk: 24,    xpNext: 200,  speed: 160 },
+  { lv: 4,  maxHp: 3650,    atk: 46,    xpNext: 560,  speed: 164 },
+  { lv: 5,  maxHp: 6600,    atk: 120,   xpNext: 780,  speed: 168 },
+  { lv: 6,  maxHp: 12000,   atk: 255,   xpNext: 980,  speed: 172 },
+  { lv: 7,  maxHp: 22200,   atk: 530,   xpNext: 1180, speed: 176 },
+  { lv: 8,  maxHp: 41000,   atk: 1080,  xpNext: 1320, speed: 180 },
+  { lv: 9,  maxHp: 75500,   atk: 2150,  xpNext: 1520, speed: 184 },
+  { lv: 10, maxHp: 140000,  atk: 4250,  xpNext: 1780, speed: 188 },
+  { lv: 11, maxHp: 262000,  atk: 8400,  xpNext: 2100, speed: 192 },
+  { lv: 12, maxHp: 488000,  atk: 16600, xpNext: 2500, speed: 196 },
+  { lv: 13, maxHp: 900000,  atk: 33000, xpNext: 2980, speed: 200 },
 ];
 
 export function getHunterLevelSpec(lv) {
@@ -484,10 +484,10 @@ export function getHunterLevelSpec(lv) {
   const extra = n - (HUNTER_LEVELS.length - 1);
   return {
     lv: n,
-    maxHp: Math.round(base.maxHp * Math.pow(1.82, extra)),
-    atk: Math.round(base.atk * Math.pow(1.92, extra)),
+    maxHp: Math.round(base.maxHp * Math.pow(1.78, extra)),
+    atk: Math.round(base.atk * Math.pow(1.88, extra)),
     xpNext: Math.round(base.xpNext * Math.pow(1.24, extra)),
-    speed: Math.min(232, base.speed + extra * 3),
+    speed: Math.min(226, base.speed + extra * 3),
   };
 }
 
@@ -545,9 +545,28 @@ export const SKILL_SHADOW_CD = 24;
 export const SKILL_SHADOW_DUR = 4.5;
 export const SKILL_SIPHON_CD = 28;
 export const SKILL_SIPHON_DUR = 5.0;
+export const SKILL_CLONE_CD = 42;
+export const SKILL_CLONE_DUR = 30.0;
 
 export function getBedSpriteKey(lv) {
   return (BED_LEVELS[lv] && BED_LEVELS[lv].sprite) || 'bed';
+}
+
+export function getTurretCumulativeCost(lv, branch = null) {
+  let gold = 0;
+  let power = 0;
+  const maxLv = Math.min(Math.max(1, Math.floor(lv || 1)), TURRET_LEVELS.length - 1);
+  for (let i = 1; i <= maxLv; i++) {
+    const spec = TURRET_LEVELS[i];
+    if (!spec) continue;
+    gold += spec.costGold || 0;
+    power += spec.costPower || 0;
+  }
+  if (branch && TURRET_BRANCHES[branch]) {
+    gold += TURRET_BRANCHES[branch].costGold || 0;
+    power += TURRET_BRANCHES[branch].costPower || 0;
+  }
+  return { gold, power };
 }
 
 export function getDoorSpriteKey(lv) {

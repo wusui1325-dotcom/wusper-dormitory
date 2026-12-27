@@ -98,6 +98,7 @@ export class MatchmakerDO {
       id: pid,
       name,
       ready: false, // Default NOT ready on entry
+      hunterVote: null,
       seat: seatIdx,
       joinedAt: Date.now(),
     };
@@ -120,6 +121,15 @@ export class MatchmakerDO {
           member.ready = !member.ready;
           this.broadcastPool(pool);
           await this.checkPoolStart(pool);
+        } else if (msg.type === 'voteHunter') {
+          const targetId = typeof msg.targetId === 'string' ? msg.targetId : null;
+          if (!targetId || member.hunterVote === targetId) {
+            member.hunterVote = null;
+          } else {
+            const exists = pool.slots.some(m => m && m.ws.readyState === 1 && m.id === targetId);
+            member.hunterVote = exists ? targetId : null;
+          }
+          this.broadcastPool(pool);
         } else if (msg.type === 'ping') {
           server.send(JSON.stringify({ type: 'pong' }));
         }
@@ -175,6 +185,14 @@ export class MatchmakerDO {
 
   broadcastPool(pool) {
     const seated = pool.slots.filter(m => m && m.ws.readyState === 1);
+    const validIds = new Set(seated.map(m => m.id));
+    const voteCounts = {};
+    for (const m of seated) {
+      if (m.hunterVote && !validIds.has(m.hunterVote)) m.hunterVote = null;
+      if (m.hunterVote) {
+        voteCounts[m.hunterVote] = (voteCounts[m.hunterVote] || 0) + 1;
+      }
+    }
     const payload = JSON.stringify({
       type: 'poolState',
       poolId: pool.id,
@@ -182,7 +200,14 @@ export class MatchmakerDO {
       seatedCount: seated.length,
       readyCount: seated.filter(m => m.ready).length,
       slots: pool.slots.map((m, idx) => (m && m.ws.readyState === 1)
-        ? { seat: idx, id: m.id, name: m.name, ready: m.ready }
+        ? {
+            seat: idx,
+            id: m.id,
+            name: m.name,
+            ready: m.ready,
+            hunterVote: m.hunterVote || null,
+            votes: voteCounts[m.id] || 0,
+          }
         : null),
     });
     for (const m of seated) {
@@ -210,8 +235,31 @@ export class MatchmakerDO {
 
     const roomId = crypto.randomUUID().slice(0, 12);
 
-    // True cryptographic 256-bit multi-entropy draw: exact uniform 1/N chance across all seated players
-    const { hunter, shuffled } = await drawTrueRandomHunter(seated);
+    // Prioritize Hunter vote if any seated player received votes; break ties or empty votes with true cryptographic draw
+    const validIds = new Set(seated.map(m => m.id));
+    const voteCounts = new Map();
+    for (const m of seated) {
+      if (m.hunterVote && validIds.has(m.hunterVote)) {
+        voteCounts.set(m.hunterVote, (voteCounts.get(m.hunterVote) || 0) + 1);
+      }
+    }
+    let maxVotes = 0;
+    for (const cnt of voteCounts.values()) {
+      if (cnt > maxVotes) maxVotes = cnt;
+    }
+    const { hunter: randomHunter, shuffled } = await drawTrueRandomHunter(seated);
+    let hunter = randomHunter;
+    let selectedByVote = false;
+    if (maxVotes > 0) {
+      selectedByVote = true;
+      const topCandidates = seated.filter(m => (voteCounts.get(m.id) || 0) === maxVotes);
+      if (topCandidates.length === 1) {
+        hunter = topCandidates[0];
+      } else {
+        const tieDraw = await drawTrueRandomHunter(topCandidates);
+        hunter = tieDraw.hunter;
+      }
+    }
     const hunterId = hunter.id;
     const hunterSpawnIdx = cryptoRandInt(4);
 
@@ -240,6 +288,7 @@ export class MatchmakerDO {
           roomId,
           playerId: m.id,
           role,
+          selectedByVote,
           playerCount: seated.length,
           players: humanPlayers,
         }));

@@ -1506,3 +1506,50 @@ input[type="text"]:focus {
   padding: 6px 8px;
   font-size: 12px;
 }
+
+/* Hunter Vote in Matchmaking Pool */
+.pool-footer {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.btn-vote-lg {
+  min-width: 170px;
+  padding: 12px 20px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.btn-vote-lg.active-vote {
+  border-color: #d97757;
+  background: rgba(168, 48, 48, 0.35);
+  color: #fde8e8;
+}
+.seat-card.vote-selectable {
+  cursor: pointer;
+  border-color: rgba(217, 119, 87, 0.85);
+  box-shadow: 0 0 0 1px rgba(217, 119, 87, 0.45);
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+.seat-card.vote-selectable:hover {
+  transform: translateY(-2px);
+  border-color: #f2cc78;
+}
+.seat-card.is-voted {
+  border-color: rgba(204, 76, 76, 0.85);
+}
+.seat-vote-badge {
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #f4a4a4;
+  background: rgba(128, 32, 32, 0.42);
+  border: 1px solid rgba(204, 76, 76, 0.45);
+  border-radius: 4px;
+  padding: 2px 6px;
+  text-align: center;
+}
+.seat-vote-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  color: #f2cc78;
+  text-align: center;
+}

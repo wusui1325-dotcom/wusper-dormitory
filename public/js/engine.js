@@ -10,9 +10,10 @@ import {
   MYSTERY_BOX_COST, MYSTERY_BOX_CD,
   SKILL_REPAIR_CD, SKILL_FRENZY_CD, SKILL_FRENZY_DUR, SKILL_SHOCK_CD, SKILL_SHOCK_DUR,
   SKILL_SHADOW_CD, SKILL_SHADOW_DUR, SKILL_SIPHON_CD, SKILL_SIPHON_DUR,
-  getHunterLevelSpec, getMinionLevelSpec,
+  SKILL_CLONE_CD, SKILL_CLONE_DUR,
+  getHunterLevelSpec, getMinionLevelSpec, getTurretCumulativeCost,
   createMapGrid, isDoorOutsideTile,
-} from './constants.js?v=20261227-10';
+} from './constants.js?v=20261227-11';
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
@@ -46,6 +47,7 @@ export class GameEngine {
       hasGrave: false,
       doorClosed: false,
       doorBroken: false,
+      doorRebuildCd: 0,
       doorLv: 1,
       doorHp: DOOR_LEVELS[1].hp,
       doorMaxHp: DOOR_LEVELS[1].hp,
@@ -193,6 +195,7 @@ export class GameEngine {
       shadowCd: 0,
       siphonTimer: 0,
       siphonCd: 0,
+      cloneCd: 0,
       stunTimer: 0,
       rootTimer: 0,
       slowTimer: 0,
@@ -214,6 +217,8 @@ export class GameEngine {
     this.projectiles = [];
     this.drops = [];       // [{ id, type, tx, ty, x, y, ttl }]
     this.minions = [];     // Fallen sleeper 倀鬼 assistants
+    this.clones = [];
+    this.nextCloneId = 1;
     this.pendingMinions = []; // [{ name, x, y, timer }]
     this.dropTimer = 14;
     this.ecoAccum = 0;
@@ -467,7 +472,20 @@ export class GameEngine {
   }
 
   upgradeDoor(s, room) {
-    if (room.doorBroken) return { ok: false, reason: '房門已被摧毀' };
+    if (room.doorBroken) {
+      if ((room.doorRebuildCd || 0) > 0) {
+        return { ok: false, reason: `房門重建冷卻中（剩餘 ${Math.ceil(room.doorRebuildCd)} 秒）` };
+      }
+      const lv1 = DOOR_LEVELS[1];
+      room.doorBroken = false;
+      room.doorClosed = true;
+      room.doorLv = 1;
+      room.doorMaxHp = lv1.hp;
+      room.doorHp = lv1.hp;
+      room.doorRebuildCd = 0;
+      this.pushEvent('upgrade', { roomId: room.id, what: 'door', lv: 1, tx: room.door[0], ty: room.door[1], rebuilt: true });
+      return { ok: true };
+    }
     const next = DOOR_LEVELS[room.doorLv + 1];
     if (!next) return { ok: false, reason: '房門已達最高等級' };
     if (s.gold < next.costGold || s.power < next.costPower) {
@@ -958,6 +976,35 @@ export class GameEngine {
       this.checkTalismanCounter();
       return { ok: true };
     }
+    if (skill === 'clone') {
+      if (h.cloneCd > 0) return { ok: false, reason: '分身冷卻中' };
+      h.cloneCd = Math.round(SKILL_CLONE_CD * cdr * 10) / 10;
+      const maxHp = Math.max(1, Math.round(h.maxHp * 0.30));
+      const atk = Math.max(1, Math.round(h.atk * 0.30));
+      const speed = Math.max(45, Math.round(h.speed * 0.30));
+      const clone = {
+        id: `clone_${this.nextCloneId++}`,
+        name: `${h.name}·虛影`,
+        lv: h.lv,
+        x: h.x,
+        y: h.y,
+        facing: h.facing || 0,
+        hp: maxHp,
+        maxHp,
+        atk,
+        speed,
+        ttl: SKILL_CLONE_DUR,
+        maxTtl: SKILL_CLONE_DUR,
+        atkCd: 0,
+        aiTargetRoomId: null,
+        aiPath: [],
+        aiThinkCd: 0,
+        combatLog: new Map(),
+      };
+      this.clones.push(clone);
+      this.pushEvent('hunterSkill', { skill: 'clone', x: h.x, y: h.y, cloneId: clone.id });
+      return { ok: true };
+    }
     return { ok: false };
   }
 
@@ -1186,6 +1233,9 @@ export class GameEngine {
 
     // 5. Room timers, gadgets & turrets (targeting Hunter OR 倀鬼 minions!)
     for (const room of this.rooms) {
+      if (room.doorBroken && room.doorRebuildCd > 0) {
+        room.doorRebuildCd = Math.max(0, room.doorRebuildCd - dt);
+      }
       if (room.shieldTimer > 0) room.shieldTimer = Math.max(0, room.shieldTimer - dt);
       if (room.shieldCd > 0) room.shieldCd = Math.max(0, room.shieldCd - dt);
       if (room.trapCd > 0) room.trapCd = Math.max(0, room.trapCd - dt);
@@ -1281,6 +1331,15 @@ export class GameEngine {
           mTargets.sort((a, z) => a.d - z.d);
           targetsInRange.push(...mTargets);
         }
+        if (this.clones.length > 0) {
+          const cTargets = [];
+          for (const cl of this.clones) {
+            const cd = dist(bc.x, bc.y, cl.x, cl.y);
+            if (cd <= maxRangePx) cTargets.push({ kind: 'clone', ent: cl, d: cd });
+          }
+          cTargets.sort((a, z) => a.d - z.d);
+          targetsInRange.push(...cTargets);
+        }
 
         if (targetsInRange.length > 0) {
           const primary = targetsInRange[0];
@@ -1296,12 +1355,21 @@ export class GameEngine {
               const spread = shotCount > 1 ? (si - (shotCount - 1) / 2) * 10 : 0;
               const perpX = -Math.sin(ang) * spread;
               const perpY = Math.cos(ang) * spread;
+              if (tgt.kind === 'clone') {
+                let log = tgt.ent.combatLog.get(owner.id);
+                if (!log) {
+                  log = { turrets: new Map(), shots: 0 };
+                  tgt.ent.combatLog.set(owner.id, log);
+                }
+                log.shots += 1;
+                log.turrets.set(b.id, getTurretCumulativeCost(b.lv, b.branch));
+              }
               this.projectiles.push({
                 id: this.nextProjId++,
                 x: bc.x + Math.cos(ang) * 18 + perpX,
                 y: bc.y + Math.sin(ang) * 18 + perpY,
                 targetKind: tgt.kind,
-                targetId: tgt.kind === 'minion' ? tgt.ent.id : 'hunter',
+                targetId: tgt.kind === 'hunter' ? 'hunter' : tgt.ent.id,
                 dmg: effDmg,
                 lv: b.lv,
                 branch: b.branch || null,
@@ -1324,6 +1392,8 @@ export class GameEngine {
       let target = null;
       if (p.targetKind === 'hunter') {
         target = this.hunter.alive ? this.hunter : null;
+      } else if (p.targetKind === 'clone') {
+        target = this.clones.find(cl => cl.id === p.targetId) || null;
       } else {
         target = this.minions.find(m => m.id === p.targetId) || null;
       }
@@ -1358,6 +1428,9 @@ export class GameEngine {
 
         if (p.targetKind === 'hunter') {
           if (this.damageHunter(p.dmg, p.ownerId, 'turret')) return;
+        } else if (p.targetKind === 'clone') {
+          target.hp -= Math.max(1, Math.floor(p.dmg));
+          if (target.hp <= 0) this.defeatClone(target);
         } else {
           const mRed = target.lv >= 3 ? 0.12 : 0;
           target.hp -= Math.max(1, Math.floor(p.dmg * (1 - mRed)));
@@ -1380,6 +1453,14 @@ export class GameEngine {
               if (mObj.hp <= 0) banishMinion(mObj);
             }
           }
+          for (let ci = this.clones.length - 1; ci >= 0; ci--) {
+            const cObj = this.clones[ci];
+            if (p.targetKind === 'clone' && cObj.id === p.targetId) continue;
+            if (dist(hitX, hitY, cObj.x, cObj.y) <= spPx) {
+              cObj.hp -= Math.max(1, Math.floor(spDmg));
+              if (cObj.hp <= 0) this.defeatClone(cObj);
+            }
+          }
         }
       } else {
         p.x += (dx / d) * p.speed * dt;
@@ -1395,9 +1476,12 @@ export class GameEngine {
       }
     }
 
-    // 8. Update Hunter
+    // 8. Update Hunter & Phantom Clones
     if (this.hunter.alive && !this.hunter.locked) {
       this.updateHunter(dt);
+    }
+    if (this.clones.length > 0) {
+      this.updateClones(dt);
     }
   }
 
@@ -1458,6 +1542,8 @@ export class GameEngine {
       if (targetRoom.doorHp <= 0) {
         targetRoom.doorBroken = true;
         targetRoom.doorClosed = false;
+        targetRoom.doorHp = 0;
+        targetRoom.doorRebuildCd = 10.0;
         this.grantMinionXp(m, MINION_XP_DOOR_BREAK);
         this.pushEvent('doorBreak', {
           roomId: targetRoom.id,
@@ -1589,9 +1675,165 @@ export class GameEngine {
     checkMinionContactCombat();
   }
 
+  defeatClone(cl) {
+    const idx = this.clones.indexOf(cl);
+    if (idx !== -1) this.clones.splice(idx, 1);
+    const rewards = [];
+    for (const [ownerId, entry] of cl.combatLog.entries()) {
+      if (!entry || entry.shots <= 0 || entry.turrets.size === 0) continue;
+      const owner = this.getSleeper(ownerId);
+      if (!owner || !owner.alive) continue;
+      let sumGold = 0;
+      let sumPower = 0;
+      for (const cost of entry.turrets.values()) {
+        sumGold += cost.gold || 0;
+        sumPower += cost.power || 0;
+      }
+      const gainGold = sumGold > 0 ? Math.max(1, Math.round(sumGold / entry.shots)) : 0;
+      const gainPower = sumPower > 0 ? Math.floor(sumPower / entry.shots) : 0;
+      owner.gold += gainGold;
+      owner.power += gainPower;
+      rewards.push({
+        ownerId: owner.id,
+        name: owner.name,
+        gold: gainGold,
+        power: gainPower,
+        shots: entry.shots,
+        turretCount: entry.turrets.size,
+      });
+    }
+    this.pushEvent('cloneDefeated', {
+      cloneId: cl.id,
+      name: cl.name,
+      x: cl.x,
+      y: cl.y,
+      rewards,
+    });
+  }
+
+  updateClones(dt) {
+    for (let i = this.clones.length - 1; i >= 0; i--) {
+      const c = this.clones[i];
+      c.ttl -= dt;
+      if (c.ttl <= 0) {
+        this.clones.splice(i, 1);
+        this.pushEvent('cloneExpired', { cloneId: c.id, x: c.x, y: c.y });
+        continue;
+      }
+      if (c.atkCd > 0) c.atkCd = Math.max(0, c.atkCd - dt);
+      if (c.aiThinkCd > 0) c.aiThinkCd = Math.max(0, c.aiThinkCd - dt);
+
+      let targetRoom = this.getRoom(c.aiTargetRoomId);
+      let targetOwner = targetRoom && targetRoom.ownerId ? this.getSleeper(targetRoom.ownerId) : null;
+      if (!targetRoom || !targetOwner || !targetOwner.alive) {
+        const occupied = this.rooms.filter(r => r.ownerId && this.getSleeper(r.ownerId)?.alive);
+        if (occupied.length === 0) continue;
+        occupied.sort((a, b) => {
+          if (a.doorBroken !== b.doorBroken) return a.doorBroken ? -1 : 1;
+          const ca = tileCenter(a.door[0], a.door[1]);
+          const cb = tileCenter(b.door[0], b.door[1]);
+          return dist(c.x, c.y, ca.x, ca.y) - dist(c.x, c.y, cb.x, cb.y);
+        });
+        targetRoom = occupied[0];
+        targetOwner = this.getSleeper(targetRoom.ownerId);
+        c.aiTargetRoomId = targetRoom.id;
+        c.aiPath = [];
+      }
+
+      if (targetRoom.doorBroken || !targetRoom.doorClosed) {
+        const bc = tileCenter(targetRoom.bed[0], targetRoom.bed[1]);
+        const curTx = Math.floor(c.x / TILE_SIZE);
+        const curTy = Math.floor(c.y / TILE_SIZE);
+        if (c.aiPath.length === 0 && c.aiThinkCd <= 0) {
+          c.aiPath = this.findPath(curTx, curTy, targetRoom.bed[0], targetRoom.bed[1], 'hunter');
+          c.aiThinkCd = 0.45;
+        }
+        if (c.aiPath.length > 0) {
+          const wp = c.aiPath[0];
+          const wc = tileCenter(wp.tx, wp.ty);
+          const d = dist(c.x, c.y, wc.x, wc.y);
+          if (d < 8) c.aiPath.shift();
+          else {
+            const ang = Math.atan2(wc.y - c.y, wc.x - c.x);
+            c.facing = ang;
+            this.moveEntity(c, Math.cos(ang), Math.sin(ang), c.speed, dt, 'hunter');
+          }
+        } else {
+          const ang = Math.atan2(bc.y - c.y, bc.x - c.x);
+          c.facing = ang;
+          this.moveEntity(c, Math.cos(ang), Math.sin(ang), c.speed, dt, 'hunter');
+        }
+        if (targetOwner && targetOwner.alive && (targetOwner.invulnTimer || 0) <= 0 && dist(c.x, c.y, targetOwner.x, targetOwner.y) < 34) {
+          this.killSleeper(targetOwner);
+        }
+      } else {
+        const out = isDoorOutsideTile(targetRoom);
+        const oc = tileCenter(out.tx, out.ty);
+        const dc = tileCenter(targetRoom.door[0], targetRoom.door[1]);
+        if (dist(c.x, c.y, oc.x, oc.y) > 22) {
+          const curTx = Math.floor(c.x / TILE_SIZE);
+          const curTy = Math.floor(c.y / TILE_SIZE);
+          if (c.aiPath.length === 0 && c.aiThinkCd <= 0) {
+            c.aiPath = this.findPath(curTx, curTy, out.tx, out.ty, 'hunter');
+            c.aiThinkCd = 0.55;
+          }
+          if (c.aiPath.length > 0) {
+            const wp = c.aiPath[0];
+            const wc = tileCenter(wp.tx, wp.ty);
+            const d = dist(c.x, c.y, wc.x, wc.y);
+            if (d < 8) c.aiPath.shift();
+            else {
+              const ang = Math.atan2(wc.y - c.y, wc.x - c.x);
+              c.facing = ang;
+              this.moveEntity(c, Math.cos(ang), Math.sin(ang), c.speed, dt, 'hunter');
+            }
+          } else {
+            const ang = Math.atan2(oc.y - c.y, oc.x - c.x);
+            c.facing = ang;
+            this.moveEntity(c, Math.cos(ang), Math.sin(ang), c.speed, dt, 'hunter');
+          }
+        } else if (c.atkCd <= 0) {
+          c.atkCd = 1.15;
+          c.facing = Math.atan2(dc.y - c.y, dc.x - c.x);
+          if (targetRoom.shieldTimer <= 0) {
+            targetRoom.doorHp = Math.max(0, targetRoom.doorHp - c.atk);
+          }
+          this.pushEvent('doorHit', {
+            roomId: targetRoom.id,
+            dmg: targetRoom.shieldTimer > 0 ? 0 : c.atk,
+            tx: targetRoom.door[0],
+            ty: targetRoom.door[1],
+            ax: c.x,
+            ay: c.y,
+            isCrit: false,
+            isMinion: true,
+          });
+          if (targetRoom.doorHp <= 0) {
+            targetRoom.doorBroken = true;
+            targetRoom.doorClosed = false;
+            targetRoom.doorHp = 0;
+            targetRoom.doorRebuildCd = 10.0;
+            this.pushEvent('doorBreak', {
+              roomId: targetRoom.id,
+              roomName: targetRoom.name,
+              tx: targetRoom.door[0],
+              ty: targetRoom.door[1],
+            });
+            c.aiPath = [];
+            c.aiThinkCd = 0;
+          }
+        }
+      }
+    }
+  }
+
   checkAutoBed(s) {
+    const isRevived = (s.reviveCount || 0) > 0;
     for (const room of this.rooms) {
-      if (room.ownerId !== null || room.doorBroken) continue;
+      const curOwner = room.ownerId ? this.getSleeper(room.ownerId) : null;
+      const hasLivingOwner = !!(curOwner && curOwner.alive);
+      if (hasLivingOwner) continue;
+      if (room.doorBroken && !isRevived) continue;
       const tx = Math.floor(s.x / TILE_SIZE);
       const ty = Math.floor(s.y / TILE_SIZE);
       if (tx < room.x || tx >= room.x + room.w || ty < room.y || ty >= room.y + room.h) continue;
@@ -1599,6 +1841,14 @@ export class GameEngine {
       if (dist(s.x, s.y, bc.x, bc.y) <= 1.35 * TILE_SIZE) {
         room.ownerId = s.id;
         room.ownerDead = false;
+        if (room.doorBroken) {
+          const lv1 = DOOR_LEVELS[1];
+          room.doorBroken = false;
+          room.doorLv = 1;
+          room.doorMaxHp = lv1.hp;
+          room.doorHp = lv1.hp;
+          room.doorRebuildCd = 0;
+        }
         room.doorClosed = true;
         s.state = 'sleeping';
         s.roomId = room.id;
@@ -1648,6 +1898,7 @@ export class GameEngine {
     if (h.shadowCd > 0) h.shadowCd = Math.max(0, h.shadowCd - dt);
     if (h.siphonTimer > 0) h.siphonTimer = Math.max(0, h.siphonTimer - dt);
     if (h.siphonCd > 0) h.siphonCd = Math.max(0, h.siphonCd - dt);
+    if (h.cloneCd > 0) h.cloneCd = Math.max(0, h.cloneCd - dt);
     if (h.stunTimer > 0) h.stunTimer = Math.max(0, h.stunTimer - dt);
     if (h.rootTimer > 0) h.rootTimer = Math.max(0, h.rootTimer - dt);
     if (h.slowTimer > 0) h.slowTimer = Math.max(0, h.slowTimer - dt);
@@ -1776,12 +2027,12 @@ export class GameEngine {
         const bList = Object.values(targetRoom.buildings);
         const hasFridge = bList.some(b => b.type === 'fridge');
         const hasSpikes = bList.some(b => b.type === 'spikes');
-        let interval = (h.frenzyTimer > 0 ? 0.54 : 1.0) / (1 + h.buffs.amulet * 0.10);
+        let interval = (h.frenzyTimer > 0 ? 0.60 : 1.0) / (1 + h.buffs.amulet * 0.10);
         if (hasFridge) interval *= 1.25;
         h.atkCd = interval;
 
         h.hitCount = (h.hitCount || 0) + 1;
-        let dmg = Math.floor(h.atk * (h.frenzyTimer > 0 ? 1.35 : 1.0) * (h.siphonTimer > 0 ? 1.25 : 1.0));
+        let dmg = Math.floor(h.atk * (h.frenzyTimer > 0 ? 1.28 : 1.0) * (h.siphonTimer > 0 ? 1.22 : 1.0));
         let isCrit = false;
         // Lv.6 Passive「破甲重擊」: every 3rd hit deals 1.6x crit
         if (h.lv >= 6 && h.hitCount % 3 === 0) {
@@ -1842,6 +2093,8 @@ export class GameEngine {
         if (targetRoom.doorHp <= 0) {
           targetRoom.doorBroken = true;
           targetRoom.doorClosed = false;
+          targetRoom.doorHp = 0;
+          targetRoom.doorRebuildCd = 10.0;
           this.pushEvent('doorBreak', {
             roomId: targetRoom.id,
             roomName: targetRoom.name,
@@ -1858,7 +2111,7 @@ export class GameEngine {
     s.state = 'dead';
     s.invulnTimer = 0;
     this.hunter.kills++;
-    this.hunter.hp = Math.min(this.hunter.maxHp, this.hunter.hp + Math.floor(this.hunter.maxHp * 0.30));
+    this.hunter.hp = Math.min(this.hunter.maxHp, this.hunter.hp + Math.floor(this.hunter.maxHp * 0.22));
 
     if (s.roomId !== null) {
       const room = this.getRoom(s.roomId);
@@ -1928,13 +2181,20 @@ export class GameEngine {
       s.aiTargetRoomId = null;
     }
 
+    const isRevived = (s.reviveCount || 0) > 0;
+    const canClaimRoom = (r) => {
+      const o = r.ownerId ? this.getSleeper(r.ownerId) : null;
+      if (o && o.alive) return false;
+      if (r.doorBroken && !isRevived) return false;
+      return true;
+    };
     let targetRoom = this.getRoom(s.aiTargetRoomId);
-    if (!targetRoom || targetRoom.ownerId !== null || targetRoom.doorBroken) {
+    if (!targetRoom || !canClaimRoom(targetRoom)) {
       const candidates = [];
       for (const r of this.rooms) {
-        if (r.ownerId !== null || r.doorBroken) continue;
+        if (!canClaimRoom(r)) continue;
         const bc = tileCenter(r.bed[0], r.bed[1]);
-        candidates.push({ r, d: dist(s.x, s.y, bc.x, bc.y) });
+        candidates.push({ r, d: dist(s.x, s.y, bc.x, bc.y) + (r.doorBroken ? 120 : 0) });
       }
       candidates.sort((a, b) => a.d - b.d);
       targetRoom = null;
@@ -1988,7 +2248,13 @@ export class GameEngine {
     s.aiThinkCd = baseCd + Math.random() * (this.aiDifficulty === 'hard' ? 0.75 : 1.05);
 
     const room = this.getRoom(s.roomId);
-    if (!room || room.doorBroken) return;
+    if (!room) return;
+    if (room.doorBroken) {
+      if ((room.doorRebuildCd || 0) <= 0) {
+        this.handleCommand(s.id, { type: 'upgradeDoor' });
+      }
+      return;
+    }
 
     const dc = tileCenter(room.door[0], room.door[1]);
     const doorRatio = room.doorHp / Math.max(1, room.doorMaxHp);
@@ -2240,6 +2506,8 @@ export class GameEngine {
         this.handleCommand(h.id, { type: 'hunterSkill', skill: 'blood_siphon' });
       } else if (h.frenzyCd <= 0 && targetRoom.doorHp > h.atk * 2.5) {
         this.handleCommand(h.id, { type: 'hunterSkill', skill: 'frenzy' });
+      } else if (h.cloneCd <= 0 && this.clones.length === 0) {
+        this.handleCommand(h.id, { type: 'hunterSkill', skill: 'clone' });
       } else if (h.shockCd <= 0 && h.hp / h.maxHp < 0.78) {
         this.handleCommand(h.id, { type: 'hunterSkill', skill: 'shock' });
       } else if (h.shadowCd <= 0 && (h.rootTimer > 0 || h.hp / h.maxHp < 0.45)) {
@@ -2307,6 +2575,7 @@ export class GameEngine {
         shadowCd: Math.round(this.hunter.shadowCd * 10) / 10,
         siphonTimer: Math.round(this.hunter.siphonTimer * 10) / 10,
         siphonCd: Math.round(this.hunter.siphonCd * 10) / 10,
+        cloneCd: Math.round((this.hunter.cloneCd || 0) * 10) / 10,
         stunTimer: Math.round(this.hunter.stunTimer * 10) / 10,
         rootTimer: Math.round(this.hunter.rootTimer * 10) / 10,
         healing: this.hunter.healing,
@@ -2327,6 +2596,18 @@ export class GameEngine {
         hp: Math.ceil(m.hp),
         maxHp: m.maxHp,
       })),
+      clones: this.clones.map(c => ({
+        id: c.id,
+        name: c.name,
+        lv: c.lv,
+        x: Math.round(c.x),
+        y: Math.round(c.y),
+        facing: Math.round(c.facing * 100) / 100,
+        hp: Math.ceil(c.hp),
+        maxHp: c.maxHp,
+        ttl: Math.round(c.ttl * 10) / 10,
+        maxTtl: c.maxTtl,
+      })),
       rooms: this.rooms.map(r => ({
         id: r.id,
         ownerId: r.ownerId,
@@ -2334,6 +2615,7 @@ export class GameEngine {
         hasGrave: r.hasGrave,
         doorClosed: r.doorClosed,
         doorBroken: r.doorBroken,
+        doorRebuildCd: Math.round((r.doorRebuildCd || 0) * 10) / 10,
         doorLv: r.doorLv,
         doorHp: Math.ceil(r.doorHp),
         doorMaxHp: r.doorMaxHp,

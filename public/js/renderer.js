@@ -6,9 +6,9 @@ import {
   HUNTER_DROP_DEFS,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   createMapGrid,
-} from './constants.js?v=20261227-10';
+} from './constants.js?v=20261227-11';
 
-const VER = '20261227-10';
+const VER = '20261227-11';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
@@ -417,7 +417,8 @@ export class GameRenderer {
   }
 
   canUpgradeDoor(me, room) {
-    if (room.doorBroken || !room.doorClosed) return false;
+    if (room.doorBroken) return (room.doorRebuildCd || 0) <= 0;
+    if (!room.doorClosed) return false;
     const next = DOOR_LEVELS[room.doorLv + 1];
     if (!next) return false;
     return me.gold >= next.costGold && me.power >= next.costPower;
@@ -717,9 +718,12 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 7. 倀鬼 Minions
+    // 7. 倀鬼 Minions & Hunter Phantom Clones
     if (state.minions && state.minions.length > 0) {
       this.drawMinions(ctx, state.minions, dt, visL, visR, visT, visB, myPlayerId);
+    }
+    if (state.clones && state.clones.length > 0) {
+      this.drawClones(ctx, state.clones, dt, visL, visR, visT, visB);
     }
 
     // 8. Dream Hunter
@@ -933,6 +937,57 @@ export class GameRenderer {
     }
   }
 
+  drawClones(ctx, clones, dt, visL, visR, visT, visB) {
+    for (const c of clones) {
+      const cp = this.getSmoothXY('cl_' + c.id, c.x, c.y, dt);
+      if (cp.x < visL || cp.x > visR || cp.y < visT || cp.y > visB) continue;
+      const spriteKey = getHunterSpriteKey(c.lv || 1);
+      const img = this.images[spriteKey] || this.images.hunter;
+      ctx.save();
+      ctx.translate(cp.x, cp.y);
+
+      ctx.strokeStyle = 'rgba(186, 200, 218, 0.58)';
+      ctx.fillStyle = 'rgba(71, 85, 105, 0.24)';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.save();
+      ctx.globalAlpha = 0.54;
+      ctx.rotate((c.facing || 0) - Math.PI / 2);
+      const sz = 54;
+      if (img) {
+        ctx.drawImage(img, -sz / 2, -sz / 2, sz, sz);
+      } else {
+        ctx.fillStyle = '#64748b';
+        ctx.beginPath();
+        ctx.arc(0, 0, 17, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      const label = `虛影 ${Math.ceil(c.ttl)}s`;
+      ctx.font = '600 10.5px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#090a0d';
+      ctx.fillText(label, 1, -33);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText(label, 0, -34);
+
+      const bw = 46;
+      const ratio = Math.max(0, Math.min(1, c.hp / Math.max(1, c.maxHp)));
+      ctx.fillStyle = 'rgba(10, 12, 16, 0.85)';
+      ctx.fillRect(-bw / 2, -28, bw, 5);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(-bw / 2 + 1, -27, (bw - 2) * ratio, 3);
+      ctx.restore();
+    }
+  }
+
   drawDoor(ctx, def, rState, canUpgrade, upPulse) {
     const [dx, dy] = def.door;
     const px = dx * TILE_SIZE;
@@ -952,6 +1007,17 @@ export class GameRenderer {
       } else {
         ctx.fillStyle = 'rgba(72, 46, 32, 0.45)';
         ctx.fillRect(px + 6, py + 6, TILE_SIZE - 12, TILE_SIZE - 12);
+      }
+      if (rState.ownerId && !rState.ownerDead && (rState.doorRebuildCd || 0) > 0) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+        ctx.fillRect(px + 8, cy - 9, TILE_SIZE - 16, 18);
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = 'bold 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${Math.ceil(rState.doorRebuildCd)}s`, cx, cy);
+        ctx.restore();
       }
       return;
     }
@@ -1373,6 +1439,14 @@ export class GameRenderer {
         ctx.fillStyle = '#a8486c';
         ctx.beginPath();
         ctx.arc(mx + m.x * sx, my + m.y * sy, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (state.clones) {
+      for (const cl of state.clones) {
+        ctx.fillStyle = '#cbd5e1';
+        ctx.beginPath();
+        ctx.arc(mx + cl.x * sx, my + cl.y * sy, 2.6, 0, Math.PI * 2);
         ctx.fill();
       }
     }
