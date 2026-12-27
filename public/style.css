@@ -74,7 +74,7 @@ html, body {
   padding: calc(24px + var(--safe-t)) calc(20px + var(--safe-r)) calc(24px + var(--safe-b)) calc(20px + var(--safe-l));
   background:
     radial-gradient(ellipse at 50% 20%, rgba(28, 36, 52, 0.65) 0%, rgba(11, 14, 20, 0.96) 72%),
-    url('/assets/floor_hall.jpg?v=20261227-4') center/280px repeat;
+    url('/assets/floor_hall.jpg?v=20261227-5') center/280px repeat;
 }
 
 .screen-game {
@@ -212,7 +212,7 @@ input[type="text"]:focus {
 .lobby-screen {
   background:
     radial-gradient(ellipse at 50% 10%, rgba(28, 37, 54, 0.55) 0%, rgba(10, 13, 19, 0.96) 72%),
-    url('/assets/floor_hall.jpg?v=20261227-4') center/260px repeat;
+    url('/assets/floor_hall.jpg?v=20261227-5') center/260px repeat;
 }
 
 .lobby-header {
@@ -392,7 +392,7 @@ input[type="text"]:focus {
   padding: 0;
   background:
     radial-gradient(ellipse at 50% 15%, rgba(25, 34, 48, 0.65) 0%, rgba(10, 13, 19, 0.97) 75%),
-    url('/assets/floor_hall.jpg?v=20261227-4') center/260px repeat;
+    url('/assets/floor_hall.jpg?v=20261227-5') center/260px repeat;
 }
 
 .pool-header {

@@ -234,6 +234,25 @@ export class GameEngine {
     return Math.round(base * (1 + this.hunter.buffs.boots * 0.08));
   }
 
+  isSleeperInsideOrExitingRoom(sleeperId, room) {
+    if (!sleeperId || !room) return false;
+    const s = this.getSleeper(sleeperId);
+    if (!s || !s.alive || s.state !== 'walking') return false;
+    const stx = Math.floor(s.x / TILE_SIZE);
+    const sty = Math.floor(s.y / TILE_SIZE);
+    // Inside the room interior
+    if (stx >= room.x && stx < room.x + room.w && sty >= room.y && sty < room.y + room.h) {
+      return true;
+    }
+    // Currently overlapping the doorway tile while stepping out (hitbox radius r = 16)
+    const dc = tileCenter(room.door[0], room.door[1]);
+    const overlapLim = TILE_SIZE * 0.5 + 16;
+    if (Math.abs(s.x - dc.x) < overlapLim && Math.abs(s.y - dc.y) < overlapLim) {
+      return true;
+    }
+    return false;
+  }
+
   isTileWalkableFor(tx, ty, entityType, sleeperId = null) {
     if (tx < 0 || tx >= MAP_COLS || ty < 0 || ty >= MAP_ROWS) return false;
     const t = this.grid[ty][tx];
@@ -242,12 +261,16 @@ export class GameEngine {
       const room = this.rooms.find(r => r.door[0] === tx && r.door[1] === ty);
       if (!room) return true;
       if (room.doorBroken || !room.doorClosed) return true;
+      // Allow a walking sleeper who was already inside (or in the doorway) when the door closed to exit freely
+      if (entityType === 'sleeper' && this.isSleeperInsideOrExitingRoom(sleeperId, room)) {
+        return true;
+      }
       return false;
     }
     return true;
   }
 
-  findPath(startTx, startTy, goalTx, goalTy, entityType) {
+  findPath(startTx, startTy, goalTx, goalTy, entityType, sleeperId = null) {
     if (startTx === goalTx && startTy === goalTy) return [];
     const visited = new Uint8Array(MAP_COLS * MAP_ROWS);
     const parent = new Int16Array(MAP_COLS * MAP_ROWS).fill(-1);
@@ -276,7 +299,7 @@ export class GameEngine {
           found = nIdx;
           break;
         }
-        if (this.isTileWalkableFor(nx, ny, entityType)) {
+        if (this.isTileWalkableFor(nx, ny, entityType, sleeperId)) {
           visited[nIdx] = 1;
           parent[nIdx] = cur;
           q.push(nIdx);
@@ -1123,6 +1146,14 @@ export class GameEngine {
             inherited++;
           }
         }
+        // Prompt any other walking AI sleepers targeting or inside this room to reroute out immediately
+        for (const other of this.sleepers) {
+          if (other.id === s.id || !other.alive || other.state !== 'walking') continue;
+          if (other.isAI && (other.aiTargetRoomId === room.id || this.isSleeperInsideOrExitingRoom(other.id, room))) {
+            other.aiTargetRoomId = null;
+            other.aiPath = [];
+          }
+        }
         this.pushEvent('bedClaim', {
           sleeperId: s.id,
           name: s.name,
@@ -1352,7 +1383,7 @@ export class GameEngine {
     const curTx = Math.floor(s.x / TILE_SIZE);
     const curTy = Math.floor(s.y / TILE_SIZE);
     if (s.aiPath.length === 0) {
-      s.aiPath = this.findPath(curTx, curTy, targetRoom.bed[0], targetRoom.bed[1], 'sleeper');
+      s.aiPath = this.findPath(curTx, curTy, targetRoom.bed[0], targetRoom.bed[1], 'sleeper', s.id);
     }
     if (s.aiPath.length > 0) {
       const next = s.aiPath[0];
