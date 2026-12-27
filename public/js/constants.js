@@ -321,46 +321,46 @@ export const HUNTER_DROP_DEFS = {
 
 export const HUNTER_LEVELS = [
   null,
-  { lv: 1,  maxHp: 360,    atk: 14,    xpNext: 100,  speed: 156 },
-  { lv: 2,  maxHp: 620,    atk: 24,    xpNext: 180,  speed: 160 },
-  { lv: 3,  maxHp: 1080,   atk: 44,    xpNext: 280,  speed: 164 },
-  { lv: 4,  maxHp: 1900,   atk: 82,    xpNext: 400,  speed: 168 },
-  { lv: 5,  maxHp: 4000,   atk: 190,   xpNext: 450,  speed: 174 },
-  { lv: 6,  maxHp: 7200,   atk: 350,   xpNext: 620,  speed: 178 },
-  { lv: 7,  maxHp: 13000,  atk: 640,   xpNext: 840,  speed: 182 },
-  { lv: 8,  maxHp: 23500,  atk: 1180,  xpNext: 1120, speed: 186 },
-  { lv: 9,  maxHp: 42000,  atk: 2150,  xpNext: 1500, speed: 190 },
-  { lv: 10, maxHp: 76000,  atk: 3900,  xpNext: 2000, speed: 194 },
-  { lv: 11, maxHp: 135000, atk: 7000,  xpNext: 2600, speed: 198 },
-  { lv: 12, maxHp: 240000, atk: 12500, xpNext: 3400, speed: 202 },
-  { lv: 13, maxHp: 420000, atk: 22000, xpNext: 999999, speed: 208 },
+  { lv: 1,  maxHp: 310,    atk: 11,    xpNext: 120,  speed: 150 },
+  { lv: 2,  maxHp: 520,    atk: 19,    xpNext: 210,  speed: 154 },
+  { lv: 3,  maxHp: 880,    atk: 34,    xpNext: 330,  speed: 158 },
+  { lv: 4,  maxHp: 1520,   atk: 62,    xpNext: 480,  speed: 162 },
+  { lv: 5,  maxHp: 2800,   atk: 126,   xpNext: 650,  speed: 166 },
+  { lv: 6,  maxHp: 5000,   atk: 230,   xpNext: 860,  speed: 170 },
+  { lv: 7,  maxHp: 9000,   atk: 420,   xpNext: 1120, speed: 174 },
+  { lv: 8,  maxHp: 16200,  atk: 770,   xpNext: 1450, speed: 178 },
+  { lv: 9,  maxHp: 29000,  atk: 1400,  xpNext: 1850, speed: 182 },
+  { lv: 10, maxHp: 51000,  atk: 2500,  xpNext: 2350, speed: 186 },
+  { lv: 11, maxHp: 90000,  atk: 4400,  xpNext: 3000, speed: 190 },
+  { lv: 12, maxHp: 158000, atk: 7800,  xpNext: 3800, speed: 194 },
+  { lv: 13, maxHp: 275000, atk: 13800, xpNext: 999999, speed: 198 },
 ];
 
 // Independent 倀鬼 Minion levels (Lv.1..12) — every stat slightly weaker than Hunter at same level
 export const MINION_LEVELS = [
   null,
-  { lv: 1,  maxHp: 260,    atk: 10,    xpNext: 90,   speed: 144 },
-  { lv: 2,  maxHp: 450,    atk: 17,    xpNext: 150,  speed: 148 },
-  { lv: 3,  maxHp: 780,    atk: 31,    xpNext: 230,  speed: 152 },
-  { lv: 4,  maxHp: 1380,   atk: 58,    xpNext: 330,  speed: 156 },
-  { lv: 5,  maxHp: 2800,   atk: 130,   xpNext: 400,  speed: 160 },
-  { lv: 6,  maxHp: 5100,   atk: 245,   xpNext: 540,  speed: 164 },
-  { lv: 7,  maxHp: 9200,   atk: 450,   xpNext: 720,  speed: 168 },
-  { lv: 8,  maxHp: 16500,  atk: 820,   xpNext: 960,  speed: 172 },
-  { lv: 9,  maxHp: 29500,  atk: 1500,  xpNext: 1280, speed: 176 },
-  { lv: 10, maxHp: 53000,  atk: 2700,  xpNext: 1700, speed: 180 },
-  { lv: 11, maxHp: 95000,  atk: 4900,  xpNext: 2200, speed: 184 },
-  { lv: 12, maxHp: 170000, atk: 8800,  xpNext: 999999, speed: 188 },
+  { lv: 1,  maxHp: 220,    atk: 8,     xpNext: 105,  speed: 140 },
+  { lv: 2,  maxHp: 375,    atk: 13,    xpNext: 175,  speed: 144 },
+  { lv: 3,  maxHp: 630,    atk: 24,    xpNext: 270,  speed: 148 },
+  { lv: 4,  maxHp: 1100,   atk: 44,    xpNext: 390,  speed: 152 },
+  { lv: 5,  maxHp: 2000,   atk: 88,    xpNext: 520,  speed: 156 },
+  { lv: 6,  maxHp: 3600,   atk: 162,   xpNext: 690,  speed: 160 },
+  { lv: 7,  maxHp: 6500,   atk: 295,   xpNext: 900,  speed: 164 },
+  { lv: 8,  maxHp: 11600,  atk: 540,   xpNext: 1160, speed: 168 },
+  { lv: 9,  maxHp: 20800,  atk: 980,   xpNext: 1480, speed: 172 },
+  { lv: 10, maxHp: 36500,  atk: 1750,  xpNext: 1880, speed: 176 },
+  { lv: 11, maxHp: 64500,  atk: 3080,  xpNext: 2400, speed: 180 },
+  { lv: 12, maxHp: 112000, atk: 5450,  xpNext: 999999, speed: 184 },
 ];
 
-export const MINION_XP_DOOR_HIT = 22;
-export const MINION_XP_DOOR_BREAK = 65;
+export const MINION_XP_DOOR_HIT = 18;
+export const MINION_XP_DOOR_BREAK = 55;
 
-export const HUNTER_XP_DOOR_HIT = 12;
-export const HUNTER_XP_KILL = 150;
-export const HUNTER_XP_BUILDING_DESTROY = 18;
-export const HUNTER_XP_RELIC_SMASH = 35;
-export const HUNTER_DROP_INTERVAL = 24;
+export const HUNTER_XP_DOOR_HIT = 9;
+export const HUNTER_XP_KILL = 120;
+export const HUNTER_XP_BUILDING_DESTROY = 14;
+export const HUNTER_XP_RELIC_SMASH = 28;
+export const HUNTER_DROP_INTERVAL = 30;
 export const HUNTER_DROP_TTL = 25;
 export const HUNTER_DROP_MAX = 4;
 
@@ -368,10 +368,10 @@ export const MYSTERY_BOX_COST = 20;
 export const MYSTERY_BOX_CD = 25;
 
 export const SKILL_REPAIR_CD = 30;
-export const SKILL_FRENZY_CD = 18;
-export const SKILL_FRENZY_DUR = 4;
-export const SKILL_SHOCK_CD = 22;
-export const SKILL_SHOCK_DUR = 3;
+export const SKILL_FRENZY_CD = 22;
+export const SKILL_FRENZY_DUR = 3.5;
+export const SKILL_SHOCK_CD = 26;
+export const SKILL_SHOCK_DUR = 2.5;
 
 export function getBedSpriteKey(lv) {
   return (BED_LEVELS[lv] && BED_LEVELS[lv].sprite) || 'bed';

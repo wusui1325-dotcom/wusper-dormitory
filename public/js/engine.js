@@ -10,7 +10,7 @@ import {
   MYSTERY_BOX_COST, MYSTERY_BOX_CD,
   SKILL_REPAIR_CD, SKILL_FRENZY_CD, SKILL_FRENZY_DUR, SKILL_SHOCK_CD, SKILL_SHOCK_DUR,
   createMapGrid, isDoorOutsideTile,
-} from './constants.js?v=20261227-3';
+} from './constants.js?v=20261227-4';
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
