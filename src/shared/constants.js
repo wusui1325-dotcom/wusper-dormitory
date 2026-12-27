@@ -462,19 +462,19 @@ export const HUNTER_PASSIVES = [
 // Early game: thick HP, moderate-low ATK. Late game: powerful exponential scaling with NO level cap!
 export const HUNTER_LEVELS = [
   null,
-  { lv: 1,  maxHp: 740,     atk: 7,     xpNext: 185,  speed: 152 },
-  { lv: 2,  maxHp: 1250,    atk: 12,    xpNext: 295,  speed: 156 },
-  { lv: 3,  maxHp: 2150,    atk: 22,    xpNext: 420,  speed: 161 },
-  { lv: 4,  maxHp: 4100,    atk: 52,    xpNext: 290,  speed: 167 },
-  { lv: 5,  maxHp: 7400,    atk: 135,   xpNext: 390,  speed: 172 },
-  { lv: 6,  maxHp: 13500,   atk: 290,   xpNext: 520,  speed: 176 },
-  { lv: 7,  maxHp: 25000,   atk: 600,   xpNext: 680,  speed: 180 },
-  { lv: 8,  maxHp: 46000,   atk: 1220,  xpNext: 880,  speed: 184 },
-  { lv: 9,  maxHp: 85000,   atk: 2450,  xpNext: 1120, speed: 188 },
-  { lv: 10, maxHp: 158000,  atk: 4850,  xpNext: 1420, speed: 192 },
-  { lv: 11, maxHp: 295000,  atk: 9600,  xpNext: 1780, speed: 196 },
-  { lv: 12, maxHp: 550000,  atk: 19000, xpNext: 2220, speed: 200 },
-  { lv: 13, maxHp: 1020000, atk: 37500, xpNext: 2750, speed: 205 },
+  { lv: 1,  maxHp: 780,     atk: 9,     xpNext: 75,   speed: 155 },
+  { lv: 2,  maxHp: 1350,    atk: 15,    xpNext: 130,  speed: 159 },
+  { lv: 3,  maxHp: 2350,    atk: 27,    xpNext: 200,  speed: 163 },
+  { lv: 4,  maxHp: 4100,    atk: 52,    xpNext: 560,  speed: 167 },
+  { lv: 5,  maxHp: 7400,    atk: 135,   xpNext: 780,  speed: 172 },
+  { lv: 6,  maxHp: 13500,   atk: 290,   xpNext: 980,  speed: 176 },
+  { lv: 7,  maxHp: 25000,   atk: 600,   xpNext: 1180, speed: 180 },
+  { lv: 8,  maxHp: 46000,   atk: 1220,  xpNext: 1320, speed: 184 },
+  { lv: 9,  maxHp: 85000,   atk: 2450,  xpNext: 1520, speed: 188 },
+  { lv: 10, maxHp: 158000,  atk: 4850,  xpNext: 1780, speed: 192 },
+  { lv: 11, maxHp: 295000,  atk: 9600,  xpNext: 2100, speed: 196 },
+  { lv: 12, maxHp: 550000,  atk: 19000, xpNext: 2500, speed: 200 },
+  { lv: 13, maxHp: 1020000, atk: 37500, xpNext: 2980, speed: 205 },
 ];
 
 export function getHunterLevelSpec(lv) {
@@ -494,18 +494,18 @@ export function getHunterLevelSpec(lv) {
 // Independent 倀鬼 Minion levels — thick early HP, moderate-low early ATK, NO level cap, slightly weaker than Hunter
 export const MINION_LEVELS = [
   null,
-  { lv: 1,  maxHp: 520,    atk: 5,     xpNext: 130,  speed: 141 },
-  { lv: 2,  maxHp: 900,    atk: 9,     xpNext: 210,  speed: 145 },
-  { lv: 3,  maxHp: 1580,   atk: 16,    xpNext: 310,  speed: 149 },
-  { lv: 4,  maxHp: 2950,   atk: 36,    xpNext: 250,  speed: 155 },
-  { lv: 5,  maxHp: 5300,   atk: 95,    xpNext: 340,  speed: 159 },
-  { lv: 6,  maxHp: 9700,   atk: 205,   xpNext: 450,  speed: 163 },
-  { lv: 7,  maxHp: 18000,  atk: 420,   xpNext: 590,  speed: 167 },
-  { lv: 8,  maxHp: 33000,  atk: 850,   xpNext: 760,  speed: 171 },
-  { lv: 9,  maxHp: 61000,  atk: 1720,  xpNext: 970,  speed: 175 },
-  { lv: 10, maxHp: 114000, atk: 3400,  xpNext: 1230, speed: 179 },
-  { lv: 11, maxHp: 212000, atk: 6700,  xpNext: 1540, speed: 183 },
-  { lv: 12, maxHp: 395000, atk: 13300, xpNext: 1920, speed: 187 },
+  { lv: 1,  maxHp: 560,    atk: 6,     xpNext: 68,   speed: 143 },
+  { lv: 2,  maxHp: 970,    atk: 11,    xpNext: 115,  speed: 147 },
+  { lv: 3,  maxHp: 1700,   atk: 19,    xpNext: 175,  speed: 151 },
+  { lv: 4,  maxHp: 2950,   atk: 36,    xpNext: 440,  speed: 155 },
+  { lv: 5,  maxHp: 5300,   atk: 95,    xpNext: 600,  speed: 159 },
+  { lv: 6,  maxHp: 9700,   atk: 205,   xpNext: 760,  speed: 163 },
+  { lv: 7,  maxHp: 18000,  atk: 420,   xpNext: 920,  speed: 167 },
+  { lv: 8,  maxHp: 33000,  atk: 850,   xpNext: 1060, speed: 171 },
+  { lv: 9,  maxHp: 61000,  atk: 1720,  xpNext: 1220, speed: 175 },
+  { lv: 10, maxHp: 114000, atk: 3400,  xpNext: 1420, speed: 179 },
+  { lv: 11, maxHp: 212000, atk: 6700,  xpNext: 1680, speed: 183 },
+  { lv: 12, maxHp: 395000, atk: 13300, xpNext: 2020, speed: 187 },
 ];
 
 export function getMinionLevelSpec(lv) {
