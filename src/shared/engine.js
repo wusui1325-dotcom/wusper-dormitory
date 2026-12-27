@@ -144,7 +144,8 @@ export class GameEngine {
         moveTarget: null,
         aiTargetRoomId: null,
         aiPath: [],
-        aiThinkCd: 0.4 + Math.random() * 0.6,
+        aiStartDelay: 0.7 + Math.random() * 1.1,
+        aiThinkCd: 1.5 + Math.random() * 1.2,
       });
     }
 
@@ -1363,8 +1364,12 @@ export class GameEngine {
     }
   }
 
-  // ---- AI Sleeper ----
+  // ---- AI Sleeper (human-equivalent pacing & rules) ----
   updateAiSleeperWalking(s, dt) {
+    if (s.aiStartDelay > 0) {
+      s.aiStartDelay = Math.max(0, s.aiStartDelay - dt);
+      return;
+    }
     let targetRoom = this.getRoom(s.aiTargetRoomId);
     if (!targetRoom || targetRoom.ownerId !== null || targetRoom.doorBroken) {
       let best = null, bestD = Infinity;
@@ -1402,20 +1407,31 @@ export class GameEngine {
   updateAiSleeperEconomy(s, dt) {
     s.aiThinkCd -= dt;
     if (s.aiThinkCd > 0) return;
-    s.aiThinkCd = this.aiDifficulty === 'hard' ? 0.55 : 0.95;
+    // Human-like decision cadence (strictly 1 action per cycle, routed through handleCommand)
+    const baseCd = this.aiDifficulty === 'hard' ? 1.45 : 2.15;
+    s.aiThinkCd = baseCd + Math.random() * (this.aiDifficulty === 'hard' ? 0.75 : 1.05);
 
     const room = this.getRoom(s.roomId);
     if (!room || room.doorBroken) return;
 
     const dc = tileCenter(room.door[0], room.door[1]);
-    const hunterNear = !this.hunter.locked && dist(this.hunter.x, this.hunter.y, dc.x, dc.y) < 5.5 * TILE_SIZE;
-    const doorRatio = room.doorHp / room.doorMaxHp;
+    const doorRatio = room.doorHp / Math.max(1, room.doorMaxHp);
+    // Only react to Hunter when actually close/visible outside door or actively damaging door
+    const hunterVisible = !this.hunter.locked && (
+      dist(this.hunter.x, this.hunter.y, dc.x, dc.y) < 3.5 * TILE_SIZE || doorRatio < 0.92
+    );
 
-    if (doorRatio < 0.65 && s.repairCd <= 0) {
-      this.activateDoorRepair(s, room);
+    // Normal-difficulty bots occasionally hesitate / save resources like real players
+    if (this.aiDifficulty !== 'hard' && !hunterVisible && Math.random() < 0.22) {
+      return;
     }
-    if (hunterNear && doorRatio < 0.45) {
-      if (this.upgradeDoor(s, room).ok) return;
+
+    // Strictly 1 command per think cycle via the exact same handleCommand gate as human players
+    if (doorRatio < 0.55 && s.repairCd <= 0) {
+      if (this.handleCommand(s.id, { type: 'repairDoor' }).ok) return;
+    }
+    if (hunterVisible && doorRatio < 0.48) {
+      if (this.handleCommand(s.id, { type: 'upgradeDoor' }).ok) return;
     }
 
     const buildings = Object.values(room.buildings);
@@ -1440,58 +1456,61 @@ export class GameEngine {
       return candidates[0];
     };
 
-    const desiredTurrets = hunterNear ? 5 : (room.bedLv >= 4 ? 4 : 2);
+    const desiredTurrets = hunterVisible ? (this.aiDifficulty === 'hard' ? 4 : 3) : (room.bedLv >= 4 ? 3 : 2);
     if (turrets.length < desiredTurrets) {
       const tile = findEmptyTile(true);
-      if (tile && this.buildAt(s, room, tile.tx, tile.ty, 'turret').ok) return;
+      if (tile && this.handleCommand(s.id, { type: 'build', tx: tile.tx, ty: tile.ty, bType: 'turret' }).ok) return;
     }
 
-    if (hunterNear && turrets.length > 0) {
+    if (hunterVisible && turrets.length > 0) {
       turrets.sort((a, b) => a.lv - b.lv);
-      if (this.upgradeBuilding(s, room, turrets[0].tx, turrets[0].ty).ok) return;
+      if (this.handleCommand(s.id, { type: 'upgradeBuilding', tx: turrets[0].tx, ty: turrets[0].ty }).ok) return;
     }
 
     const nextBed = BED_LEVELS[room.bedLv + 1];
     if (nextBed) {
       if (room.doorLv < nextBed.reqDoor) {
-        if (this.upgradeDoor(s, room).ok) return;
+        if (this.handleCommand(s.id, { type: 'upgradeDoor' }).ok) return;
       } else {
-        if (this.upgradeBed(s, room).ok) return;
+        if (this.handleCommand(s.id, { type: 'upgradeBed' }).ok) return;
       }
     }
 
-    if (room.bedLv >= 4 && consoles.length < 2) {
+    const maxConsoles = this.aiDifficulty === 'hard' ? 2 : 1;
+    if (room.bedLv >= 4 && consoles.length < maxConsoles) {
       const tile = findEmptyTile(false);
-      if (tile && this.buildAt(s, room, tile.tx, tile.ty, 'console').ok) return;
+      if (tile && this.handleCommand(s.id, { type: 'build', tx: tile.tx, ty: tile.ty, bType: 'console' }).ok) return;
     }
-    if (consoles.length > 0 && s.gold >= 400) {
+    if (consoles.length > 0 && s.gold >= 500) {
       consoles.sort((a, b) => a.lv - b.lv);
-      if (consoles[0].lv < 4 && this.upgradeBuilding(s, room, consoles[0].tx, consoles[0].ty).ok) return;
+      if (consoles[0].lv < 3 && this.handleCommand(s.id, { type: 'upgradeBuilding', tx: consoles[0].tx, ty: consoles[0].ty }).ok) return;
     }
-    if (repairs.length < 3 && s.power >= 64) {
+    const maxRepairs = this.aiDifficulty === 'hard' ? 2 : 1;
+    if (repairs.length < maxRepairs && s.power >= 64) {
       const tile = findEmptyTile(false);
-      if (tile && this.buildAt(s, room, tile.tx, tile.ty, 'repair').ok) return;
+      if (tile && this.handleCommand(s.id, { type: 'build', tx: tile.tx, ty: tile.ty, bType: 'repair' }).ok) return;
     }
-    if (mines.length < 2 && s.power >= 128) {
+    if (mines.length < 1 && s.power >= 128) {
       const tile = findEmptyTile(false);
-      if (tile && this.buildAt(s, room, tile.tx, tile.ty, 'mine').ok) return;
+      if (tile && this.handleCommand(s.id, { type: 'build', tx: tile.tx, ty: tile.ty, bType: 'mine' }).ok) return;
     }
     if (s.power >= 128) {
-      const priorityGadgets = ['spikes', 'watchtower', 'fridge', 'accelerator', 'shield', 'talisman', 'coil', 'trap', 'guillotine', 'atm'];
+      const priorityGadgets = ['spikes', 'fridge', 'shield', 'watchtower', 'accelerator', 'talisman', 'coil', 'trap', 'guillotine', 'atm'];
       for (const gId of priorityGadgets) {
-        if (!buildings.some(b => b.type === gId) && s.power >= GADGET_DEFS[gId].costPower) {
+        if (!buildings.some(b => b.type === gId) && s.power >= (GADGET_DEFS[gId].costPower || 0)) {
           const tile = findEmptyTile(false);
-          if (tile && this.buildAt(s, room, tile.tx, tile.ty, gId).ok) return;
+          if (tile && this.handleCommand(s.id, { type: 'build', tx: tile.tx, ty: tile.ty, bType: gId }).ok) return;
+          break;
         }
       }
     }
     if (turrets.length > 0) {
       turrets.sort((a, b) => a.lv - b.lv);
-      this.upgradeBuilding(s, room, turrets[0].tx, turrets[0].ty);
+      this.handleCommand(s.id, { type: 'upgradeBuilding', tx: turrets[0].tx, ty: turrets[0].ty });
     }
   }
 
-  // ---- AI Hunter ----
+  // ---- AI Hunter (human-equivalent perception, pacing & command restrictions) ----
   updateAiHunter(dt, moveSpeed) {
     const h = this.hunter;
     h.aiThinkCd -= dt;
@@ -1501,12 +1520,12 @@ export class GameEngine {
       if (h.aiRoomCooldowns[rid] <= 0) delete h.aiRoomCooldowns[rid];
     }
 
-    if (h.hp / h.maxHp < 0.32) {
+    if (h.hp / h.maxHp < 0.28) {
       if (h.aiMode !== 'heal' && h.aiTargetRoomId !== null) {
-        h.aiRoomCooldowns[h.aiTargetRoomId] = 24;
+        h.aiRoomCooldowns[h.aiTargetRoomId] = 22;
       }
       h.aiMode = 'heal';
-    } else if (h.aiMode === 'heal' && h.hp / h.maxHp >= 0.90) {
+    } else if (h.aiMode === 'heal' && h.hp / h.maxHp >= 0.88) {
       h.aiMode = 'hunt';
       h.aiTargetRoomId = null;
       h.aiDoorTimer = 0;
@@ -1524,29 +1543,29 @@ export class GameEngine {
         if (d < bestD) { bestD = d; bestSp = sp; }
       }
       if (h.aiThinkCd <= 0 || h.aiPath.length === 0) {
-        h.aiThinkCd = 0.8;
+        h.aiThinkCd = 1.0;
         h.aiPath = this.findPath(curTx, curTy, bestSp.tx, bestSp.ty, 'hunter');
       }
       this.followPath(h, moveSpeed, dt, 'hunter');
       return;
     }
 
-    // Grab nearby hallway equipment drop within 5.5 tiles
-    let nearDrop = null, nearDropD = 5.5 * TILE_SIZE;
+    // Grab visible nearby hallway equipment drop within realistic viewport range (4.8 tiles)
+    let nearDrop = null, nearDropD = 4.8 * TILE_SIZE;
     for (const dr of this.drops) {
       const d = dist(h.x, h.y, dr.x, dr.y);
       if (d < nearDropD) { nearDropD = d; nearDrop = dr; }
     }
     if (nearDrop) {
       if (h.aiThinkCd <= 0 || h.aiPath.length === 0) {
-        h.aiThinkCd = 0.5;
+        h.aiThinkCd = 0.8;
         h.aiPath = this.findPath(curTx, curTy, nearDrop.tx, nearDrop.ty, 'hunter');
       }
       this.followPath(h, moveSpeed, dt, 'hunter');
       return;
     }
 
-    // Check exposed sleepers
+    // Chase exposed sleepers (walking in hallway or broken door)
     let exposedTarget = null, bestExpD = Infinity;
     for (const s of this.sleepers) {
       if (!s.alive) continue;
@@ -1565,16 +1584,16 @@ export class GameEngine {
       const gx = Math.floor(exposedTarget.x / TILE_SIZE);
       const gy = Math.floor(exposedTarget.y / TILE_SIZE);
       if (h.aiThinkCd <= 0 || h.aiPath.length === 0) {
-        h.aiThinkCd = 0.45;
+        h.aiThinkCd = 0.7;
         h.aiPath = this.findPath(curTx, curTy, gx, gy, 'hunter');
       }
       this.followPath(h, moveSpeed, dt, 'hunter');
       return;
     }
 
-    // Early game (Lv <= 2): smash nearby abandoned relics in empty rooms for safe XP
+    // Early game (Lv <= 2): smash nearby visible abandoned relics in empty rooms (5.2 tiles)
     if (h.lv <= 2) {
-      let bestRelic = null, bestRD = 7.5 * TILE_SIZE;
+      let bestRelic = null, bestRD = 5.2 * TILE_SIZE;
       for (const room of this.rooms) {
         if (room.ownerId !== null) continue;
         for (const b of Object.values(room.buildings)) {
@@ -1586,7 +1605,7 @@ export class GameEngine {
       }
       if (bestRelic) {
         if (h.aiThinkCd <= 0 || h.aiPath.length === 0) {
-          h.aiThinkCd = 0.6;
+          h.aiThinkCd = 0.85;
           h.aiPath = this.findPath(curTx, curTy, bestRelic.tx, bestRelic.ty, 'hunter');
         }
         this.followPath(h, moveSpeed, dt, 'hunter');
@@ -1594,42 +1613,29 @@ export class GameEngine {
       }
     }
 
-    // Smart tactical target selection across ALL occupied rooms (anti-camp rotation + threat/opportunity scoring)
+    // Target selection using ONLY externally visible room info (distance, door level, door HP bar — no X-ray turret DPS cheating!)
     let targetRoom = this.getRoom(h.aiTargetRoomId);
     h.aiDoorTimer += dt;
 
     const targetInvalid = !targetRoom || !targetRoom.ownerId || !this.getSleeper(targetRoom.ownerId)?.alive || targetRoom.doorBroken;
-    const stalledOnStrongDoor = targetRoom && h.aiDoorTimer > 9.5 && (targetRoom.doorHp / Math.max(1, targetRoom.doorMaxHp)) > 0.62;
-    const maxEngageExceeded = h.aiDoorTimer > 16;
+    const stalledOnStrongDoor = targetRoom && h.aiDoorTimer > 11.0 && (targetRoom.doorHp / Math.max(1, targetRoom.doorMaxHp)) > 0.65;
+    const maxEngageExceeded = h.aiDoorTimer > 18;
 
     if (targetInvalid || stalledOnStrongDoor || maxEngageExceeded) {
       if (targetRoom && !targetInvalid && (stalledOnStrongDoor || maxEngageExceeded)) {
-        h.aiRoomCooldowns[targetRoom.id] = 22;
+        h.aiRoomCooldowns[targetRoom.id] = 20;
       }
       const occupied = this.rooms.filter(r => r.ownerId && this.getSleeper(r.ownerId)?.alive && !r.doorBroken);
       if (occupied.length > 0) {
         const scoreRoom = (r) => {
           const dc = tileCenter(r.door[0], r.door[1]);
           const travel = dist(h.x, h.y, dc.x, dc.y);
-          // Sum turret DPS inside room + crossfire turrets from neighboring rooms
-          let turretDps = 0;
-          for (const other of this.rooms) {
-            if (!other.ownerId) continue;
-            for (const b of Object.values(other.buildings)) {
-              if (b.type !== 'turret') continue;
-              const bc = tileCenter(b.tx, b.ty);
-              const tDef = TURRET_LEVELS[b.lv];
-              if (other.id === r.id || dist(bc.x, bc.y, dc.x, dc.y) <= tDef.range * TILE_SIZE) {
-                turretDps += tDef.dmg / tDef.rate;
-              }
-            }
-          }
           const hpRatio = r.doorHp / Math.max(1, r.doorMaxHp);
-          const toughness = r.doorLv * 95 + hpRatio * 240;
-          const finishBonus = hpRatio < 0.42 ? -420 : 0;
-          const cdPenalty = (h.aiRoomCooldowns[r.id] || 0) * 95;
-          const jitter = (Math.random() - 0.5) * 140;
-          return travel * 0.55 + turretDps * 9.5 + toughness + cdPenalty + finishBonus + jitter;
+          const toughness = r.doorLv * 90 + hpRatio * 220;
+          const finishBonus = hpRatio < 0.42 ? -360 : 0;
+          const cdPenalty = (h.aiRoomCooldowns[r.id] || 0) * 90;
+          const jitter = (Math.random() - 0.5) * 180;
+          return travel * 0.65 + toughness + cdPenalty + finishBonus + jitter;
         };
         occupied.sort((a, b) => scoreRoom(a) - scoreRoom(b));
         targetRoom = occupied[0];
@@ -1647,21 +1653,20 @@ export class GameEngine {
 
     if (distToDoor > 18) {
       if (h.aiThinkCd <= 0 || h.aiPath.length === 0) {
-        h.aiThinkCd = 0.7;
+        h.aiThinkCd = 0.9;
         h.aiPath = this.findPath(curTx, curTy, outside.tx, outside.ty, 'hunter');
       }
       this.followPath(h, moveSpeed, dt, 'hunter');
-    } else {
-      const turretsInRoom = Object.values(targetRoom.buildings).filter(b => b.type === 'turret').length;
-      if (h.frenzyCd <= 0 && targetRoom.doorHp > h.atk * 2) {
-        this.castHunterSkill('frenzy');
-      }
-      if (h.shockCd <= 0 && turretsInRoom >= 2) {
-        this.castHunterSkill('shock');
+    } else if (h.aiThinkCd <= 0) {
+      // Human-paced skill casting through the exact same handleCommand pipeline
+      h.aiThinkCd = 1.15 + Math.random() * 0.65;
+      if (h.frenzyCd <= 0 && targetRoom.doorHp > h.atk * 2.5) {
+        this.handleCommand(h.id, { type: 'hunterSkill', skill: 'frenzy' });
+      } else if (h.shockCd <= 0 && h.hp / h.maxHp < 0.78) {
+        this.handleCommand(h.id, { type: 'hunterSkill', skill: 'shock' });
       }
     }
   }
-
   followPath(ent, speed, dt, entityType) {
     if (ent.aiPath.length > 0) {
       const next = ent.aiPath[0];

@@ -2,6 +2,19 @@ import { GameEngine } from './shared/engine.js';
 
 const MAX_POOL_SLOTS = 7;
 
+// Unbiased cryptographic random integer in [0, max) using rejection sampling
+function cryptoRandInt(max) {
+  if (max <= 1) return 0;
+  const limit = Math.floor(0x100000000 / max) * max;
+  const buf = new Uint32Array(1);
+  let val = 0;
+  do {
+    crypto.getRandomValues(buf);
+    val = buf[0];
+  } while (val >= limit);
+  return val % max;
+}
+
 export class MatchmakerDO {
   constructor(state, env) {
     this.state = state;
@@ -157,12 +170,21 @@ export class MatchmakerDO {
     if (idx !== -1) this.pools.splice(idx, 1);
 
     const roomId = crypto.randomUUID().slice(0, 12);
-    const hunterIdx = Math.floor(Math.random() * seated.length);
 
-    const humanPlayers = seated.map((m, i) => ({
+    // CSPRNG Fisher-Yates shuffle + unbiased CSPRNG draw so every player has an exact uniform 1/N chance
+    const order = seated.slice();
+    for (let i = order.length - 1; i > 0; i--) {
+      const j = cryptoRandInt(i + 1);
+      const tmp = order[i];
+      order[i] = order[j];
+      order[j] = tmp;
+    }
+    const hunterId = order[cryptoRandInt(order.length)].id;
+
+    const humanPlayers = seated.map((m) => ({
       id: m.id,
       name: m.name,
-      role: i === hunterIdx ? 'hunter' : 'sleeper',
+      role: m.id === hunterId ? 'hunter' : 'sleeper',
     }));
 
     const id = this.env.GAME_ROOM.idFromName(roomId);
