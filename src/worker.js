@@ -1,6 +1,5 @@
 import { GameEngine } from './shared/engine.js';
-
-const MAX_POOL_SLOTS = 7;
+import { GAME_MODES, normalizeGameMode } from './shared/constants.js';
 
 // Unbiased cryptographic random integer in [0, max) using rejection sampling
 function cryptoRandInt(max) {
@@ -19,7 +18,7 @@ function cryptoRandInt(max) {
 // Generates independent 256-bit CSPRNG + SHA-256 mixed tickets for every seated player,
 // eliminating modulo bias, seat-order bias, join-order bias, and ready-order bias.
 async function drawTrueRandomHunter(seated) {
-  if (seated.length <= 1) return seated[0];
+  if (seated.length <= 1) return { hunter: seated[0], shuffled: [...seated] };
   const roundSalt = new Uint8Array(32);
   crypto.getRandomValues(roundSalt);
   const enc = new TextEncoder();
@@ -35,7 +34,6 @@ async function drawTrueRandomHunter(seated) {
     material.set(personalBytes, roundSalt.length);
     material.set(meta, roundSalt.length + personalBytes.length);
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', material));
-    // Convert 256-bit digest to exact BigInt for collision-free comparison
     let ticket = 0n;
     for (let i = 0; i < digest.length; i++) {
       ticket = (ticket << 8n) | BigInt(digest[i]);
@@ -43,10 +41,7 @@ async function drawTrueRandomHunter(seated) {
     scored.push({ member: m, ticket });
   }
 
-  // Sort by 256-bit cryptographic ticket (pure uniform permutation of all N players)
   scored.sort((a, b) => (a.ticket < b.ticket ? -1 : (a.ticket > b.ticket ? 1 : 0)));
-
-  // Pick using an additional unbiased CSPRNG index over the cryptographically permuted list
   const winnerIdx = cryptoRandInt(scored.length);
   return {
     hunter: scored[winnerIdx].member,
@@ -58,21 +53,42 @@ export class MatchmakerDO {
   constructor(state, env) {
     this.state = state;
     this.env = env;
-    this.pools = []; // [{ id, slots: Array(7).fill(null) }]
+    this.gameMode = 'classic';
+    this.pools = []; // [{ id, slots: Array(maxSlots).fill(null) }]
     this.nextPoolNum = 1;
+  }
+
+  getModeConfig() {
+    return GAME_MODES[this.gameMode] || GAME_MODES.classic;
+  }
+
+  getMaxSlots() {
+    return this.getModeConfig().maxPoolSlots || 7;
   }
 
   async fetch(request) {
     const url = new URL(request.url);
+    const reqMode = url.searchParams.get('mode');
+    if (reqMode) {
+      this.gameMode = normalizeGameMode(reqMode);
+    }
+
     if (request.headers.get('Upgrade') !== 'websocket') {
       const activeCount = this.pools.reduce((sum, p) => sum + p.slots.filter(Boolean).length, 0);
-      return new Response(JSON.stringify({ pools: this.pools.length, players: activeCount }), {
+      return new Response(JSON.stringify({
+        gameMode: this.gameMode,
+        maxSlots: this.getMaxSlots(),
+        pools: this.pools.length,
+        players: activeCount,
+      }), {
         headers: { 'Content-Type': 'application/json' },
       });
     }
 
     const name = (url.searchParams.get('name') || '無名宿友').trim().slice(0, 16) || '無名宿友';
     const pid = (url.searchParams.get('pid') || crypto.randomUUID()).slice(0, 48);
+    const maxSlots = this.getMaxSlots();
+    const modeCfg = this.getModeConfig();
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
@@ -82,12 +98,12 @@ export class MatchmakerDO {
     this.cleanupPools(pid);
 
     // Always place incoming player into the first existing pool with an empty slot;
-    // only create a new pool when all existing pools are full (7/7).
+    // only create a new pool when all existing pools are full.
     let pool = this.pools.find(p => p.slots.some(s => s === null));
     if (!pool) {
       pool = {
-        id: `P${this.nextPoolNum++}`,
-        slots: Array(MAX_POOL_SLOTS).fill(null),
+        id: `${this.gameMode === 'duo' ? 'D' : 'P'}${this.nextPoolNum++}`,
+        slots: Array(maxSlots).fill(null),
       };
       this.pools.push(pool);
     }
@@ -121,7 +137,7 @@ export class MatchmakerDO {
           member.ready = !member.ready;
           this.broadcastPool(pool);
           await this.checkPoolStart(pool);
-        } else if (msg.type === 'voteHunter') {
+        } else if (msg.type === 'voteHunter' && modeCfg.allowHunterVote) {
           const targetId = typeof msg.targetId === 'string' ? msg.targetId : null;
           if (!targetId || member.hunterVote === targetId) {
             member.hunterVote = null;
@@ -144,7 +160,7 @@ export class MatchmakerDO {
     for (let i = this.pools.length - 1; i >= 0; i--) {
       const pool = this.pools[i];
       let changed = false;
-      for (let s = 0; s < MAX_POOL_SLOTS; s++) {
+      for (let s = 0; s < pool.slots.length; s++) {
         const m = pool.slots[s];
         if (!m) continue;
         if (m.ws.readyState !== 1 || (duplicatePid && m.id === duplicatePid)) {
@@ -165,7 +181,7 @@ export class MatchmakerDO {
 
   async removeMember(pool, ws) {
     let removed = false;
-    for (let s = 0; s < MAX_POOL_SLOTS; s++) {
+    for (let s = 0; s < pool.slots.length; s++) {
       if (pool.slots[s] && pool.slots[s].ws === ws) {
         pool.slots[s] = null;
         removed = true;
@@ -184,11 +200,14 @@ export class MatchmakerDO {
   }
 
   broadcastPool(pool) {
+    const modeCfg = this.getModeConfig();
     const seated = pool.slots.filter(m => m && m.ws.readyState === 1);
     const validIds = new Set(seated.map(m => m.id));
     const voteCounts = {};
     for (const m of seated) {
-      if (m.hunterVote && !validIds.has(m.hunterVote)) m.hunterVote = null;
+      if (!modeCfg.allowHunterVote || (m.hunterVote && !validIds.has(m.hunterVote))) {
+        m.hunterVote = null;
+      }
       if (m.hunterVote) {
         voteCounts[m.hunterVote] = (voteCounts[m.hunterVote] || 0) + 1;
       }
@@ -196,7 +215,9 @@ export class MatchmakerDO {
     const payload = JSON.stringify({
       type: 'poolState',
       poolId: pool.id,
-      maxSlots: MAX_POOL_SLOTS,
+      gameMode: this.gameMode,
+      allowHunterVote: !!modeCfg.allowHunterVote,
+      maxSlots: pool.slots.length,
       seatedCount: seated.length,
       readyCount: seated.filter(m => m.ready).length,
       slots: pool.slots.map((m, idx) => (m && m.ws.readyState === 1)
@@ -218,8 +239,7 @@ export class MatchmakerDO {
   async checkPoolStart(pool) {
     if (!this.pools.includes(pool)) return;
 
-    // Clean any closed sockets in this pool
-    for (let s = 0; s < MAX_POOL_SLOTS; s++) {
+    for (let s = 0; s < pool.slots.length; s++) {
       if (pool.slots[s] && pool.slots[s].ws.readyState !== 1) {
         pool.slots[s] = null;
       }
@@ -233,42 +253,54 @@ export class MatchmakerDO {
     const idx = this.pools.indexOf(pool);
     if (idx !== -1) this.pools.splice(idx, 1);
 
+    const modeCfg = this.getModeConfig();
     const roomId = crypto.randomUUID().slice(0, 12);
-
-    // Prioritize Hunter vote if any seated player received votes; break ties or empty votes with true cryptographic draw
-    const validIds = new Set(seated.map(m => m.id));
-    const voteCounts = new Map();
-    for (const m of seated) {
-      if (m.hunterVote && validIds.has(m.hunterVote)) {
-        voteCounts.set(m.hunterVote, (voteCounts.get(m.hunterVote) || 0) + 1);
-      }
-    }
-    let maxVotes = 0;
-    for (const cnt of voteCounts.values()) {
-      if (cnt > maxVotes) maxVotes = cnt;
-    }
-    const { hunter: randomHunter, shuffled } = await drawTrueRandomHunter(seated);
-    let hunter = randomHunter;
-    let selectedByVote = false;
-    if (maxVotes > 0) {
-      selectedByVote = true;
-      const topCandidates = seated.filter(m => (voteCounts.get(m.id) || 0) === maxVotes);
-      if (topCandidates.length === 1) {
-        hunter = topCandidates[0];
-      } else {
-        const tieDraw = await drawTrueRandomHunter(topCandidates);
-        hunter = tieDraw.hunter;
-      }
-    }
-    const hunterId = hunter.id;
     const hunterSpawnIdx = cryptoRandInt(4);
 
-    // Use cryptographically shuffled order so sleeper spawn points are also truly randomized
-    const humanPlayers = shuffled.map((m) => ({
-      id: m.id,
-      name: m.name,
-      role: m.id === hunterId ? 'hunter' : 'sleeper',
-    }));
+    let humanPlayers = [];
+    let selectedByVote = false;
+
+    if (modeCfg.onlineAllSleepers) {
+      // Duo Co-op: both players are Sleepers cooperating against an AI Hunter
+      const { shuffled } = await drawTrueRandomHunter(seated);
+      humanPlayers = shuffled.map((m) => ({
+        id: m.id,
+        name: m.name,
+        role: 'sleeper',
+      }));
+    } else {
+      // Classic: prioritize Hunter vote if any seated player received votes; break ties or empty votes via CSPRNG
+      const validIds = new Set(seated.map(m => m.id));
+      const voteCounts = new Map();
+      for (const m of seated) {
+        if (m.hunterVote && validIds.has(m.hunterVote)) {
+          voteCounts.set(m.hunterVote, (voteCounts.get(m.hunterVote) || 0) + 1);
+        }
+      }
+      let maxVotes = 0;
+      for (const cnt of voteCounts.values()) {
+        if (cnt > maxVotes) maxVotes = cnt;
+      }
+      const { hunter: randomHunter, shuffled } = await drawTrueRandomHunter(seated);
+      let hunter = randomHunter;
+      if (maxVotes > 0) {
+        selectedByVote = true;
+        const topCandidates = seated.filter(m => (voteCounts.get(m.id) || 0) === maxVotes);
+        if (topCandidates.length === 1) {
+          hunter = topCandidates[0];
+        } else {
+          const tieDraw = await drawTrueRandomHunter(topCandidates);
+          hunter = tieDraw.hunter;
+        }
+      }
+      const hunterId = hunter.id;
+      humanPlayers = shuffled.map((m) => ({
+        id: m.id,
+        name: m.name,
+        role: m.id === hunterId ? 'hunter' : 'sleeper',
+      }));
+    }
+
     const roleById = new Map(humanPlayers.map(p => [p.id, p.role]));
 
     const id = this.env.GAME_ROOM.idFromName(roomId);
@@ -276,7 +308,13 @@ export class MatchmakerDO {
     await stub.fetch('https://internal/init', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ roomId, humanPlayers, hunterSpawnIdx }),
+      body: JSON.stringify({
+        roomId,
+        gameMode: this.gameMode,
+        aiDifficulty: modeCfg.defaultAiDiff || 'normal',
+        humanPlayers,
+        hunterSpawnIdx,
+      }),
     });
 
     for (let i = 0; i < seated.length; i++) {
@@ -286,6 +324,7 @@ export class MatchmakerDO {
         m.ws.send(JSON.stringify({
           type: 'matched',
           roomId,
+          gameMode: this.gameMode,
           playerId: m.id,
           role,
           selectedByVote,
@@ -303,6 +342,7 @@ export class GameRoomDO {
     this.env = env;
     this.engine = null;
     this.roomId = null;
+    this.gameMode = 'classic';
     this.humanPlayers = [];
     this.sockets = new Map(); // pid -> ws
     this.ticker = null;
@@ -315,12 +355,15 @@ export class GameRoomDO {
     if (url.pathname === '/init' && request.method === 'POST') {
       const body = await request.json();
       this.roomId = body.roomId;
+      this.gameMode = normalizeGameMode(body.gameMode);
       this.humanPlayers = body.humanPlayers || [];
+      const modeCfg = GAME_MODES[this.gameMode] || GAME_MODES.classic;
       this.engine = new GameEngine({
         mode: 'online',
+        gameMode: this.gameMode,
         humanPlayers: this.humanPlayers,
         hunterSpawnIdx: typeof body.hunterSpawnIdx === 'number' ? body.hunterSpawnIdx : cryptoRandInt(4),
-        aiDifficulty: 'normal',
+        aiDifficulty: body.aiDifficulty || modeCfg.defaultAiDiff || 'normal',
       });
       this.startLoop();
       return new Response(JSON.stringify({ ok: true }), {
@@ -331,6 +374,7 @@ export class GameRoomDO {
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response(JSON.stringify({
         ok: !!this.engine,
+        gameMode: this.gameMode,
         phase: this.engine ? this.engine.phase : 'uninitialized',
       }), { headers: { 'Content-Type': 'application/json' } });
     }
@@ -359,6 +403,7 @@ export class GameRoomDO {
     server.send(JSON.stringify({
       type: 'init',
       roomId: this.roomId,
+      gameMode: this.gameMode,
       playerId: pid,
       role: playerInfo.role,
       players: this.humanPlayers,
@@ -429,7 +474,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === '/api/health') {
-      return new Response(JSON.stringify({ ok: true, service: 'wusper-dormitory' }), {
+      return new Response(JSON.stringify({ ok: true, service: 'wusper-dormitory', modes: Object.keys(GAME_MODES) }), {
         headers: {
           'Content-Type': 'application/json',
           'Access-Control-Allow-Origin': '*',
@@ -438,7 +483,8 @@ export default {
     }
 
     if (url.pathname === '/ws/matchmaking') {
-      const id = env.MATCHMAKER.idFromName('global-matchmaker-v2');
+      const gameMode = normalizeGameMode(url.searchParams.get('mode'));
+      const id = env.MATCHMAKER.idFromName(`global-matchmaker-v3-${gameMode}`);
       return env.MATCHMAKER.get(id).fetch(request);
     }
 

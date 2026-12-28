@@ -12,8 +12,9 @@ import {
   SKILL_SHADOW_CD, SKILL_SHADOW_DUR, SKILL_SIPHON_CD, SKILL_SIPHON_DUR,
   SKILL_CLONE_CD, SKILL_CLONE_DUR,
   getHunterLevelSpec, getMinionLevelSpec, getTurretCumulativeCost,
+  GAME_MODES, normalizeGameMode, DUO_ROOM_ID, getRoomDefsForMode, getRoomBedCoords,
   createMapGrid, isDoorOutsideTile, isTileInRoom, getRoomInteriorTiles,
-} from './constants.js?v=20261228-5';
+} from './constants.js?v=20261228-6';
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
@@ -21,9 +22,14 @@ function tileCenter(tx, ty) { return { x: (tx + 0.5) * TILE_SIZE, y: (ty + 0.5) 
 
 export class GameEngine {
   constructor(config = {}) {
-    this.grid = createMapGrid();
+    this.gameMode = normalizeGameMode(config.gameMode);
+    this.modeConfig = GAME_MODES[this.gameMode];
+    this.roomDefs = getRoomDefsForMode(this.gameMode);
+    this.grid = createMapGrid(this.gameMode);
     this.mode = config.mode || 'training';
-    this.aiDifficulty = config.aiDifficulty || 'normal';
+    this.aiDifficulty = (this.mode === 'training' && this.modeConfig.forceAiDiff)
+      ? this.modeConfig.forceAiDiff
+      : (config.aiDifficulty || this.modeConfig.defaultAiDiff || 'normal');
     this.elapsed = 0;
     this.prepTimer = PREP_SECONDS;
     this.phase = 'prep';
@@ -36,34 +42,50 @@ export class GameEngine {
     this.nextDropId = 1;
     this.nextMinionId = 1;
 
-    this.rooms = ROOM_DEFS.map(def => ({
-      id: def.id,
-      name: def.name,
-      x: def.x, y: def.y, w: def.w, h: def.h,
-      rects: def.rects ? def.rects.map(rc => [...rc]) : [[def.x, def.y, def.w, def.h]],
-      door: [...def.door],
-      bed: [...def.bed],
-      facing: def.facing,
-      ownerId: null,
-      hasGrave: false,
-      doorClosed: false,
-      doorBroken: false,
-      doorRebuildCd: 0,
-      doorLv: 1,
-      doorHp: DOOR_LEVELS[1].hp,
-      doorMaxHp: DOOR_LEVELS[1].hp,
-      bedLv: 1,
-      ownerDead: false,
-      shieldTimer: 0,
-      shieldCd: 0,
-      trapCd: 0,
-      guillotineCd: 0,
-      coilCd: 0,
-      mysteryCd: 0,
-      overdriveTimer: 0,
-      repairBurstTimer: 0,
-      buildings: {},
-    }));
+    this.rooms = this.roomDefs.map(def => {
+      const bedCoords = getRoomBedCoords(def);
+      return {
+        id: def.id,
+        name: def.name,
+        isDuo: !!def.isDuo,
+        x: def.x, y: def.y, w: def.w, h: def.h,
+        rects: def.rects ? def.rects.map(rc => [...rc]) : [[def.x, def.y, def.w, def.h]],
+        innerWalls: def.innerWalls ? def.innerWalls.map(w => [...w]) : [],
+        door: [...def.door],
+        bed: [...bedCoords[0]],
+        beds: bedCoords.map((coord, idx) => ({
+          idx,
+          tx: coord[0],
+          ty: coord[1],
+          ownerId: null,
+          bedLv: 1,
+        })),
+        facing: def.facing,
+        ownerId: null,
+        everOccupied: false,
+        sharedGold: 0,
+        sharedPower: 0,
+        roomEcoTimer: 0,
+        hasGrave: false,
+        doorClosed: false,
+        doorBroken: false,
+        doorRebuildCd: 0,
+        doorLv: 1,
+        doorHp: DOOR_LEVELS[1].hp,
+        doorMaxHp: DOOR_LEVELS[1].hp,
+        bedLv: 1,
+        ownerDead: false,
+        shieldTimer: 0,
+        shieldCd: 0,
+        trapCd: 0,
+        guillotineCd: 0,
+        coilCd: 0,
+        mysteryCd: 0,
+        overdriveTimer: 0,
+        repairBurstTimer: 0,
+        buildings: {},
+      };
+    });
 
     // Original mechanic 1: 2 random rooms have a Lucky Shrine/Grave (+20% gold output!)
     const roomOrder = this.rooms.map(r => r.id).sort(() => Math.random() - 0.5);
@@ -71,7 +93,7 @@ export class GameEngine {
       const r = this.rooms[roomOrder[i]];
       r.hasGrave = true;
       // Place grave on the interior tile farthest from both bed and door
-      const interior = getRoomInteriorTiles(r).filter(t => !(t.tx === r.bed[0] && t.ty === r.bed[1]));
+      const interior = getRoomInteriorTiles(r).filter(t => !r.beds.some(b => b.tx === t.tx && b.ty === t.ty));
       interior.sort((a, b) => {
         const da = Math.hypot(a.tx - r.bed[0], a.ty - r.bed[1]) + Math.hypot(a.tx - r.door[0], a.ty - r.door[1]) * 0.5;
         const db = Math.hypot(b.tx - r.bed[0], b.ty - r.bed[1]) + Math.hypot(b.tx - r.door[0], b.ty - r.door[1]) * 0.5;
@@ -99,7 +121,7 @@ export class GameEngine {
       for (let k = 0; k < count; k++) {
         const candidates = [];
         for (const { tx: x, ty: y } of getRoomInteriorTiles(r)) {
-          if (x === r.bed[0] && y === r.bed[1]) continue;
+          if (r.beds.some(b => b.tx === x && b.ty === y)) continue;
           if (!r.buildings[`${x},${y}`]) candidates.push({ tx: x, ty: y });
         }
         if (candidates.length === 0) break;
@@ -139,6 +161,7 @@ export class GameEngine {
         alive: true,
         state: 'walking',
         roomId: null,
+        bedIdx: null,
         x: pos.x,
         y: pos.y,
         vx: 0,
@@ -228,12 +251,28 @@ export class GameEngine {
     this.dropTimer = 14;
     this.ecoAccum = 0;
 
-    // AI sleepers prefer lucky grave rooms or larger rooms slightly
-    const shuffledRoomIds = ROOM_DEFS.map(r => r.id).sort(() => Math.random() - 0.5);
-    let rIdx = 0;
-    for (const s of this.sleepers) {
-      if (s.isAI) {
-        s.aiTargetRoomId = shuffledRoomIds[rIdx++ % shuffledRoomIds.length];
+    // AI sleepers room assignment (Duo mode reserves Duo Suite seats for human duo / 1 AI partner)
+    const allRoomIds = this.roomDefs.map(r => r.id);
+    if (this.gameMode === 'duo') {
+      const nonDuoIds = allRoomIds.filter(id => id !== DUO_ROOM_ID).sort(() => Math.random() - 0.5);
+      const aiSleepers = this.sleepers.filter(s => s.isAI);
+      const humanSleeperCount = this.sleepers.filter(s => !s.isAI).length;
+      const aiDuoSeats = Math.max(0, 2 - humanSleeperCount);
+      let nonDuoIdx = 0;
+      aiSleepers.forEach((s, idx) => {
+        if (idx < aiDuoSeats) {
+          s.aiTargetRoomId = DUO_ROOM_ID;
+        } else {
+          s.aiTargetRoomId = nonDuoIds[nonDuoIdx++ % nonDuoIds.length];
+        }
+      });
+    } else {
+      const shuffledRoomIds = allRoomIds.sort(() => Math.random() - 0.5);
+      let rIdx = 0;
+      for (const s of this.sleepers) {
+        if (s.isAI) {
+          s.aiTargetRoomId = shuffledRoomIds[rIdx++ % shuffledRoomIds.length];
+        }
       }
     }
   }
@@ -246,6 +285,109 @@ export class GameEngine {
 
   getSleeper(id) { return this.sleepers.find(s => s.id === id) || null; }
   getRoom(id) { return this.rooms.find(r => r.id === id) || null; }
+
+  isBedTile(room, tx, ty) {
+    return room.beds.some(b => b.tx === tx && b.ty === ty);
+  }
+
+  getSleeperBed(room, sleeperId) {
+    if (!room || !sleeperId) return null;
+    return room.beds.find(b => b.ownerId === sleeperId) || null;
+  }
+
+  getRoomLivingOwners(room) {
+    if (!room) return [];
+    const list = [];
+    for (const b of room.beds) {
+      if (!b.ownerId) continue;
+      const o = this.getSleeper(b.ownerId);
+      if (o && o.alive) list.push(o);
+    }
+    return list;
+  }
+
+  roomHasLivingOwner(room) {
+    return this.getRoomLivingOwners(room).length > 0;
+  }
+
+  getRoomPrimaryOwner(room) {
+    const owners = this.getRoomLivingOwners(room);
+    return owners.length > 0 ? owners[0] : null;
+  }
+
+  roomHasFreeBed(room) {
+    if (!room) return false;
+    return room.beds.some(b => !b.ownerId || !this.getSleeper(b.ownerId)?.alive);
+  }
+
+  getRoomFreeBed(room, fromX = null, fromY = null) {
+    if (!room) return null;
+    const free = room.beds.filter(b => !b.ownerId || !this.getSleeper(b.ownerId)?.alive);
+    if (free.length === 0) return null;
+    if (fromX === null || fromY === null || free.length === 1) return free[0];
+    free.sort((a, b) => {
+      const ca = tileCenter(a.tx, a.ty);
+      const cb = tileCenter(b.tx, b.ty);
+      return dist(fromX, fromY, ca.x, ca.y) - dist(fromX, fromY, cb.x, cb.y);
+    });
+    return free[0];
+  }
+
+  getRoomMaxBedLv(room) {
+    if (!room || !room.beds || room.beds.length === 0) return room ? room.bedLv : 1;
+    let mx = 1;
+    for (const b of room.beds) {
+      if (b.bedLv > mx) mx = b.bedLv;
+    }
+    return mx;
+  }
+
+  syncRoomMeta(room) {
+    if (!room) return;
+    const living = this.getRoomLivingOwners(room);
+    room.ownerId = living.length > 0 ? living[0].id : null;
+    room.ownerDead = !!(room.everOccupied && living.length === 0);
+    room.bedLv = this.getRoomMaxBedLv(room);
+  }
+
+  syncDuoWallet(room) {
+    if (!room || !room.isDuo) return;
+    room.sharedGold = Math.max(0, room.sharedGold);
+    room.sharedPower = Math.max(0, room.sharedPower);
+    for (const o of this.getRoomLivingOwners(room)) {
+      o.gold = room.sharedGold;
+      o.power = room.sharedPower;
+    }
+  }
+
+  addResources(s, dGold = 0, dPower = 0) {
+    if (!s) return;
+    const room = s.roomId !== null ? this.getRoom(s.roomId) : null;
+    if (room && room.isDuo && s.state === 'sleeping') {
+      room.sharedGold = Math.max(0, room.sharedGold + dGold);
+      room.sharedPower = Math.max(0, room.sharedPower + dPower);
+      this.syncDuoWallet(room);
+    } else {
+      s.gold = Math.max(0, s.gold + dGold);
+      s.power = Math.max(0, s.power + dPower);
+    }
+  }
+
+  spendResources(s, cGold = 0, cPower = 0) {
+    if (!s) return false;
+    const room = s.roomId !== null ? this.getRoom(s.roomId) : null;
+    if (room && room.isDuo && s.state === 'sleeping') {
+      if (room.sharedGold < cGold || room.sharedPower < cPower) return false;
+      room.sharedGold -= cGold;
+      room.sharedPower -= cPower;
+      this.syncDuoWallet(room);
+      return true;
+    }
+    if (s.gold < cGold || s.power < cPower) return false;
+    s.gold -= cGold;
+    s.power -= cPower;
+    return true;
+  }
 
   getHunterEffectiveMaxHp() {
     const base = getHunterLevelSpec(this.hunter.lv).maxHp;
@@ -295,6 +437,10 @@ export class GameEngine {
       if (room.doorBroken || !room.doorClosed) return true;
       // Allow a walking sleeper who was already inside (or in the doorway) when the door closed to exit freely
       if (entityType === 'sleeper' && this.isSleeperInsideOrExitingRoom(sleeperId, room)) {
+        return true;
+      }
+      // In Duo Suite, allow a walking sleeper to enter through the closed door while the 2nd bed is still free
+      if (entityType === 'sleeper' && room.isDuo && this.roomHasFreeBed(room)) {
         return true;
       }
       return false;
@@ -461,18 +607,18 @@ export class GameEngine {
   }
 
   upgradeBed(s, room) {
-    const next = BED_LEVELS[room.bedLv + 1];
+    const bed = this.getSleeperBed(room, s.id) || room.beds[0];
+    const next = BED_LEVELS[bed.bedLv + 1];
     if (!next) return { ok: false, reason: '床鋪已達最高等級' };
     if (room.doorLv < next.reqDoor) {
       return { ok: false, reason: `需要房門達到 Lv.${next.reqDoor}` };
     }
-    if (s.gold < next.costGold || s.power < next.costPower) {
+    if (!this.spendResources(s, next.costGold, next.costPower)) {
       return { ok: false, reason: '資源不足' };
     }
-    s.gold -= next.costGold;
-    s.power -= next.costPower;
-    room.bedLv++;
-    this.pushEvent('upgrade', { roomId: room.id, what: 'bed', lv: room.bedLv, tx: room.bed[0], ty: room.bed[1] });
+    bed.bedLv++;
+    this.syncRoomMeta(room);
+    this.pushEvent('upgrade', { roomId: room.id, what: 'bed', lv: bed.bedLv, tx: bed.tx, ty: bed.ty });
     return { ok: true };
   }
 
@@ -493,11 +639,9 @@ export class GameEngine {
     }
     const next = DOOR_LEVELS[room.doorLv + 1];
     if (!next) return { ok: false, reason: '房門已達最高等級' };
-    if (s.gold < next.costGold || s.power < next.costPower) {
+    if (!this.spendResources(s, next.costGold, next.costPower)) {
       return { ok: false, reason: '資源不足' };
     }
-    s.gold -= next.costGold;
-    s.power -= next.costPower;
     room.doorLv++;
     room.doorMaxHp = next.hp;
     room.doorHp = next.hp;
@@ -518,7 +662,7 @@ export class GameEngine {
     if (!isTileInRoom(room, tx, ty)) {
       return { ok: false, reason: '只能在自己宿舍地板上建造' };
     }
-    if (tx === room.bed[0] && ty === room.bed[1]) return { ok: false, reason: '該格為床鋪' };
+    if (this.isBedTile(room, tx, ty)) return { ok: false, reason: '該格為床鋪' };
     const key = `${tx},${ty}`;
     if (room.buildings[key]) return { ok: false, reason: '該格已有設施' };
 
@@ -527,7 +671,7 @@ export class GameEngine {
       costGold = TURRET_LEVELS[1].costGold;
       costPower = TURRET_LEVELS[1].costPower;
     } else if (bType === 'console') {
-      if (room.bedLv < CONSOLE_LEVELS[1].reqBed) {
+      if (this.getRoomMaxBedLv(room) < CONSOLE_LEVELS[1].reqBed) {
         return { ok: false, reason: `需要床鋪 Lv.${CONSOLE_LEVELS[1].reqBed}` };
       }
       costGold = CONSOLE_LEVELS[1].costGold;
@@ -547,11 +691,9 @@ export class GameEngine {
       return { ok: false, reason: '未知建築類型' };
     }
 
-    if (s.gold < costGold || s.power < costPower) {
+    if (!this.spendResources(s, costGold, costPower)) {
       return { ok: false, reason: '資源不足' };
     }
-    s.gold -= costGold;
-    s.power -= costPower;
     room.buildings[key] = {
       id: this.nextBldId++,
       type: bType,
@@ -580,14 +722,12 @@ export class GameEngine {
 
     const next = table[b.lv + 1];
     if (!next) return { ok: false, reason: '已達最高等級' };
-    if (next.reqBed && room.bedLv < next.reqBed) {
+    if (next.reqBed && this.getRoomMaxBedLv(room) < next.reqBed) {
       return { ok: false, reason: `需要床鋪 Lv.${next.reqBed}` };
     }
-    if (s.gold < (next.costGold || 0) || s.power < (next.costPower || 0)) {
+    if (!this.spendResources(s, next.costGold || 0, next.costPower || 0)) {
       return { ok: false, reason: '資源不足' };
     }
-    s.gold -= (next.costGold || 0);
-    s.power -= (next.costPower || 0);
     b.lv++;
     this.pushEvent('upgrade', { roomId: room.id, what: b.type, lv: b.lv, tx, ty });
     return { ok: true };
@@ -612,8 +752,7 @@ export class GameEngine {
       refundGold = Math.floor(GADGET_DEFS[b.type].costGold * 0.5);
       refundPower = Math.floor(GADGET_DEFS[b.type].costPower * 0.5);
     }
-    s.gold += refundGold;
-    s.power += refundPower;
+    this.addResources(s, refundGold, refundPower);
     delete room.buildings[key];
     this.pushEvent('sell', { roomId: room.id, tx, ty });
     return { ok: true };
@@ -627,11 +766,9 @@ export class GameEngine {
     if (b.branch) return { ok: false, reason: '該炮台已選定專精分支' };
     const br = TURRET_BRANCHES[branch];
     if (!br) return { ok: false, reason: '未知炮台分支' };
-    if (s.gold < (br.costGold || 0) || s.power < (br.costPower || 0)) {
+    if (!this.spendResources(s, br.costGold || 0, br.costPower || 0)) {
       return { ok: false, reason: '資源不足' };
     }
-    s.gold -= (br.costGold || 0);
-    s.power -= (br.costPower || 0);
     b.branch = branch;
     this.pushEvent('upgrade', { roomId: room.id, what: 'turret_branch', branch, lv: b.lv, tx, ty });
     return { ok: true };
@@ -640,8 +777,7 @@ export class GameEngine {
   sellDeadBuilding(s, roomId, tx, ty) {
     const room = this.getRoom(roomId);
     if (!room) return { ok: false, reason: '找不到目標房間' };
-    const owner = room.ownerId ? this.getSleeper(room.ownerId) : null;
-    const isDeadRoom = room.ownerDead || (owner && !owner.alive);
+    const isDeadRoom = !this.roomHasLivingOwner(room) && (room.ownerDead || room.everOccupied);
     if (!isDeadRoom) return { ok: false, reason: '該房間主人仍然存活' };
     const key = `${tx},${ty}`;
     const b = room.buildings[key];
@@ -661,8 +797,7 @@ export class GameEngine {
       refundGold = Math.floor(GADGET_DEFS[b.type].costGold * 0.5);
       refundPower = Math.floor(GADGET_DEFS[b.type].costPower * 0.5);
     }
-    s.gold += refundGold;
-    s.power += refundPower;
+    this.addResources(s, refundGold, refundPower);
     delete room.buildings[key];
     const bc = tileCenter(tx, ty);
     this.pushEvent('deadLootSold', {
@@ -718,9 +853,11 @@ export class GameEngine {
 
     if (s.roomId !== null) {
       const oldRoom = this.getRoom(s.roomId);
-      if (oldRoom && oldRoom.ownerId === s.id) {
-        oldRoom.ownerId = null;
-        oldRoom.ownerDead = true;
+      if (oldRoom) {
+        for (const b of oldRoom.beds) {
+          if (b.ownerId === s.id) b.ownerId = null;
+        }
+        this.syncRoomMeta(oldRoom);
       }
     }
 
@@ -728,6 +865,7 @@ export class GameEngine {
     s.alive = true;
     s.state = 'walking';
     s.roomId = null;
+    s.bedIdx = null;
     s.x = safePos.x;
     s.y = safePos.y;
     s.facing = m.facing || 0;
@@ -762,16 +900,17 @@ export class GameEngine {
     const box = Object.values(room.buildings).find(b => b.type === 'mystery_box');
     if (!box) return { ok: false, reason: '房內沒有神秘魔盒' };
     if (room.mysteryCd > 0) return { ok: false, reason: `魔盒冷卻中（${Math.ceil(room.mysteryCd)}s）` };
-    if (s.gold < MYSTERY_BOX_COST) return { ok: false, reason: `需要 ${MYSTERY_BOX_COST} 金開啟魔盒` };
-
-    s.gold -= MYSTERY_BOX_COST;
+    if (!this.spendResources(s, MYSTERY_BOX_COST, 0)) {
+      return { ok: false, reason: `需要 ${MYSTERY_BOX_COST} 金開啟魔盒` };
+    }
     room.mysteryCd = MYSTERY_BOX_CD;
 
+    const myBed = this.getSleeperBed(room, s.id) || room.beds[0];
     const bc = tileCenter(box.tx, box.ty);
     const findEmpty = () => {
       const empty = [];
       for (const { tx: x, ty: y } of getRoomInteriorTiles(room)) {
-        if (x === room.bed[0] && y === room.bed[1]) continue;
+        if (this.isBedTile(room, x, y)) continue;
         if (!room.buildings[`${x},${y}`]) empty.push({ tx: x, ty: y });
       }
       return empty;
@@ -798,16 +937,16 @@ export class GameEngine {
         msg = `空投奇蹟：房間冒出一座「${pick.label}」！`;
       } else {
         const bonus = Math.max(90, BED_LEVELS[room.bedLv].gps * 12);
-        s.gold += bonus;
+        this.addResources(s, bonus, 0);
         msg = `房間已滿，空投折現 +${bonus} 金！`;
       }
     } else if (roll === 1) {
       const bonus = Math.max(80, BED_LEVELS[room.bedLv].gps * (14 + Math.floor(Math.random() * 12)));
-      s.gold += bonus;
+      this.addResources(s, bonus, 0);
       msg = `頭獎彩券：橫財暴擊 +${bonus} 金！`;
     } else if (roll === 2) {
       const pBonus = 48 + Math.floor(Math.random() * 96);
-      s.power += pBonus;
+      this.addResources(s, 0, pBonus);
       msg = `走私工業電池組：獲得 +${pBonus} 電！`;
     } else if (roll === 3) {
       room.overdriveTimer = Math.max(room.overdriveTimer, 12.0);
@@ -819,7 +958,7 @@ export class GameEngine {
         t.lv++;
         msg = `軍火商光顧：隨機一座炮台免費升至 Lv.${t.lv}！`;
       } else {
-        s.gold += 140;
+        this.addResources(s, 140, 0);
         msg = '軍火商撲空，留下 +140 金補償！';
       }
     } else if (roll === 5) {
@@ -836,38 +975,39 @@ export class GameEngine {
         msg = `天降落雷！遠程劈中獵夢者 -${dmg} HP 並定身 2 秒！`;
         this.damageHunter(dmg, s.id, 'mystery');
       } else {
-        s.power += 72;
+        this.addResources(s, 0, 72);
         msg = '落雷蓄能未果，轉化為 +72 電力！';
       }
     } else if (roll === 7) {
       const gift = Math.max(60, BED_LEVELS[room.bedLv].gps * 6);
       for (const other of this.sleepers) {
-        if (other.alive) other.gold += gift;
+        if (other.alive) this.addResources(other, gift, 0);
       }
       msg = `財神撒幣：全場所有存活宿友各獲得 +${gift} 金！`;
     } else if (roll === 8) {
-      s.gold += 10;
+      this.addResources(s, 10, 0);
       msg = '打開只剩一張字條「銘謝惠顧」，附贈 10 金安慰獎。';
     } else if (roll === 9) {
       for (const b of Object.values(room.buildings)) {
         if (b.type === 'turret') b.stunTimer = Math.max(b.stunTimer, 2.5);
       }
-      s.power += 150;
+      this.addResources(s, 0, 150);
       msg = '電路跳閘！炮台暫停 2.5 秒，但電錶倒轉獲得 +150 電！';
     } else if (roll === 10) {
       if (this.hunter.alive && !this.hunter.locked) {
         this.hunter.frenzyTimer = Math.max(this.hunter.frenzyTimer, 3.0);
       }
       const hush = Math.max(240, BED_LEVELS[room.bedLv].gps * 18);
-      s.gold += hush;
+      this.addResources(s, hush, 0);
       msg = `誤觸火警鈴！獵夢者暴走 3 秒，但你撿到 +${hush} 金封口費！`;
     } else if (roll === 11) {
-      if (room.bedLv < 6 && BED_LEVELS[room.bedLv + 1] && room.doorLv >= BED_LEVELS[room.bedLv + 1].reqDoor - 1) {
-        room.bedLv++;
-        msg = `豪華寢具兌換券：床鋪免費直升 Lv.${room.bedLv}！`;
+      if (myBed.bedLv < 6 && BED_LEVELS[myBed.bedLv + 1] && room.doorLv >= BED_LEVELS[myBed.bedLv + 1].reqDoor - 1) {
+        myBed.bedLv++;
+        this.syncRoomMeta(room);
+        msg = `豪華寢具兌換券：床鋪免費直升 Lv.${myBed.bedLv}！`;
       } else {
         const bonus = Math.max(200, BED_LEVELS[room.bedLv].gps * 14);
-        s.gold += bonus;
+        this.addResources(s, bonus, 0);
         msg = `豪華寢具兌換券折現 +${bonus} 金！`;
       }
     } else if (roll === 12) {
@@ -876,9 +1016,9 @@ export class GameEngine {
       msg = '液氮罐炸裂！全場獵夢者與倀鬼減速 40% 持續 6 秒！';
     } else if (roll === 13) {
       const tax = Math.floor(s.gold * 0.15);
-      s.gold -= tax;
+      this.spendResources(s, tax, 0);
       const gainP = Math.max(60, Math.min(600, Math.floor(tax * 1.2)));
-      s.power += gainP;
+      this.addResources(s, 0, gainP);
       msg = `幽靈電費單：扣除 ${tax} 金，強制儲值 +${gainP} 電！`;
     } else if (roll === 14) {
       s.repairCd = 0;
@@ -1016,7 +1156,7 @@ export class GameEngine {
   checkTalismanCounter() {
     const h = this.hunter;
     for (const room of this.rooms) {
-      if (!room.ownerId || room.doorBroken) continue;
+      if (!this.roomHasLivingOwner(room) || room.doorBroken) continue;
       const hasTalisman = Object.values(room.buildings).some(b => b.type === 'talisman');
       if (!hasTalisman) continue;
       const dc = tileCenter(room.door[0], room.door[1]);
@@ -1191,7 +1331,7 @@ export class GameEngine {
       }
     }
 
-    // 4. Economy tick (exact per-sleeper 1.00s cadence, with Lucky Grave +20% gold bonus!)
+    // 4. Economy tick (exact 1.00s cadence; Duo rooms have independent bed output + shared room building output!)
     for (const s of this.sleepers) {
       if (!s.alive || s.state !== 'sleeping' || s.roomId === null) continue;
       s.ecoTimer = (s.ecoTimer || 0) + dt;
@@ -1201,8 +1341,66 @@ export class GameEngine {
         if (!room) break;
 
         const mult = room.hasGrave ? 1.20 : 1.0;
-        const bedGold = Math.ceil(BED_LEVELS[room.bedLv].gps * mult);
-        let gps = bedGold;
+        const myBed = this.getSleeperBed(room, s.id) || room.beds[0];
+        const bedGold = Math.ceil(BED_LEVELS[myBed.bedLv].gps * mult);
+
+        if (room.isDuo) {
+          // Duo room: own bed ticks independently into the shared wallet
+          this.addResources(s, bedGold, 0);
+          this.pushEvent('incomeTick', {
+            roomId: room.id,
+            bedTx: myBed.tx,
+            bedTy: myBed.ty,
+            bedGold,
+            mines: [],
+            consoles: [],
+          });
+        } else {
+          let gps = bedGold;
+          let pps = 0;
+          let repairPct = 0;
+          const mines = [];
+          const consoles = [];
+          for (const b of Object.values(room.buildings)) {
+            if (b.type === 'console') {
+              const pAmt = CONSOLE_LEVELS[b.lv].pps;
+              pps += pAmt;
+              consoles.push([b.tx, b.ty, pAmt]);
+            } else if (b.type === 'mine') {
+              const mAmt = Math.ceil(MINE_LEVELS[b.lv].gps * mult);
+              gps += mAmt;
+              mines.push([b.tx, b.ty, mAmt]);
+            } else if (b.type === 'repair') {
+              repairPct += REPAIR_LEVELS[b.lv].healPct;
+            }
+          }
+          s.gold += gps;
+          s.power += pps;
+          this.pushEvent('incomeTick', {
+            roomId: room.id,
+            bedTx: myBed.tx,
+            bedTy: myBed.ty,
+            bedGold,
+            mines,
+            consoles,
+          });
+          if (!room.doorBroken && room.doorClosed && repairPct > 0 && room.doorHp < room.doorMaxHp) {
+            room.doorHp = Math.min(room.doorMaxHp, room.doorHp + room.doorMaxHp * repairPct);
+          }
+        }
+      }
+    }
+
+    // 4b. Shared building economy tick for Duo rooms (ticks once per second per room, no double counting)
+    for (const room of this.rooms) {
+      if (!room.isDuo) continue;
+      const primary = this.getRoomPrimaryOwner(room);
+      if (!primary) continue;
+      room.roomEcoTimer = (room.roomEcoTimer || 0) + dt;
+      while (room.roomEcoTimer >= 1.0) {
+        room.roomEcoTimer -= 1.0;
+        const mult = room.hasGrave ? 1.20 : 1.0;
+        let mineGold = 0;
         let pps = 0;
         let repairPct = 0;
         const mines = [];
@@ -1214,22 +1412,25 @@ export class GameEngine {
             consoles.push([b.tx, b.ty, pAmt]);
           } else if (b.type === 'mine') {
             const mAmt = Math.ceil(MINE_LEVELS[b.lv].gps * mult);
-            gps += mAmt;
+            mineGold += mAmt;
             mines.push([b.tx, b.ty, mAmt]);
           } else if (b.type === 'repair') {
             repairPct += REPAIR_LEVELS[b.lv].healPct;
           }
         }
-        s.gold += gps;
-        s.power += pps;
-        this.pushEvent('incomeTick', {
-          roomId: room.id,
-          bedTx: room.bed[0],
-          bedTy: room.bed[1],
-          bedGold,
-          mines,
-          consoles,
-        });
+        if (mineGold > 0 || pps > 0) {
+          this.addResources(primary, mineGold, pps);
+        }
+        if (mines.length > 0 || consoles.length > 0) {
+          this.pushEvent('incomeTick', {
+            roomId: room.id,
+            bedTx: room.bed[0],
+            bedTy: room.bed[1],
+            bedGold: 0,
+            mines,
+            consoles,
+          });
+        }
         if (!room.doorBroken && room.doorClosed && repairPct > 0 && room.doorHp < room.doorMaxHp) {
           room.doorHp = Math.min(room.doorMaxHp, room.doorHp + room.doorMaxHp * repairPct);
         }
@@ -1255,9 +1456,8 @@ export class GameEngine {
         }
       }
 
-      if (!room.ownerId) continue;
-      const owner = this.getSleeper(room.ownerId);
-      if (!owner || !owner.alive) continue;
+      const owner = this.getRoomPrimaryOwner(room);
+      if (!owner) continue;
 
       const bList = Object.values(room.buildings);
       const hasAtm = bList.some(b => b.type === 'atm');
@@ -1384,7 +1584,7 @@ export class GameEngine {
               });
             }
             if (hasAtm && primary.kind === 'hunter') {
-              owner.gold += Math.max(1, Math.floor(Math.pow(1.65, Math.min(12, b.lv - 1))));
+              this.addResources(owner, Math.max(1, Math.floor(Math.pow(1.65, Math.min(12, b.lv - 1)))), 0);
             }
           }
         }
@@ -1614,7 +1814,7 @@ export class GameEngine {
         let bestRoom = null;
         let bestD = 1.48 * TILE_SIZE;
         for (const room of this.rooms) {
-          if (!room.ownerId || !room.doorClosed || room.doorBroken) continue;
+          if (!this.roomHasLivingOwner(room) || !room.doorClosed || room.doorBroken) continue;
           const dc = tileCenter(room.door[0], room.door[1]);
           const dd = dist(m.x, m.y, dc.x, dc.y);
           if (dd <= bestD) { bestD = dd; bestRoom = room; }
@@ -1627,11 +1827,11 @@ export class GameEngine {
     const curTx = Math.floor(m.x / TILE_SIZE);
     const curTy = Math.floor(m.y / TILE_SIZE);
 
-    // Keep pursuing target room EVEN AFTER doorBroken === true until its owner is killed!
+    // Keep pursuing target room EVEN AFTER doorBroken === true until all owners are killed!
     let targetRoom = this.getRoom(m.aiTargetRoomId);
-    let targetOwner = targetRoom && targetRoom.ownerId ? this.getSleeper(targetRoom.ownerId) : null;
+    let targetOwner = targetRoom ? this.getRoomPrimaryOwner(targetRoom) : null;
     if (!targetRoom || !targetOwner || !targetOwner.alive) {
-      const occupied = this.rooms.filter(r => r.ownerId && this.getSleeper(r.ownerId)?.alive);
+      const occupied = this.rooms.filter(r => this.roomHasLivingOwner(r));
       if (occupied.length === 0) {
         checkMinionContactCombat();
         return;
@@ -1642,7 +1842,7 @@ export class GameEngine {
         return dist(m.x, m.y, a.door[0] * TILE_SIZE, a.door[1] * TILE_SIZE) - dist(m.x, m.y, b.door[0] * TILE_SIZE, b.door[1] * TILE_SIZE);
       });
       targetRoom = occupied[0];
-      targetOwner = this.getSleeper(targetRoom.ownerId);
+      targetOwner = this.getRoomPrimaryOwner(targetRoom);
       m.aiTargetRoomId = targetRoom.id;
       m.aiPath = [];
     }
@@ -1694,8 +1894,7 @@ export class GameEngine {
       const basePower = (cl.lv || 1) >= 5 ? Math.round(4 * Math.pow(1.45, (cl.lv || 1) - 5)) : 0;
       const gainGold = Math.max(1, Math.round(baseGold * share));
       const gainPower = Math.floor(basePower * share);
-      owner.gold += gainGold;
-      owner.power += gainPower;
+      this.addResources(owner, gainGold, gainPower);
       rewards.push({
         ownerId: owner.id,
         name: owner.name,
@@ -1727,9 +1926,9 @@ export class GameEngine {
       if (c.aiThinkCd > 0) c.aiThinkCd = Math.max(0, c.aiThinkCd - dt);
 
       let targetRoom = this.getRoom(c.aiTargetRoomId);
-      let targetOwner = targetRoom && targetRoom.ownerId ? this.getSleeper(targetRoom.ownerId) : null;
+      let targetOwner = targetRoom ? this.getRoomPrimaryOwner(targetRoom) : null;
       if (!targetRoom || !targetOwner || !targetOwner.alive) {
-        const occupied = this.rooms.filter(r => r.ownerId && this.getSleeper(r.ownerId)?.alive);
+        const occupied = this.rooms.filter(r => this.roomHasLivingOwner(r));
         if (occupied.length === 0) continue;
         occupied.sort((a, b) => {
           if (a.doorBroken !== b.doorBroken) return a.doorBroken ? -1 : 1;
@@ -1738,17 +1937,18 @@ export class GameEngine {
           return dist(c.x, c.y, ca.x, ca.y) - dist(c.x, c.y, cb.x, cb.y);
         });
         targetRoom = occupied[0];
-        targetOwner = this.getSleeper(targetRoom.ownerId);
+        targetOwner = this.getRoomPrimaryOwner(targetRoom);
         c.aiTargetRoomId = targetRoom.id;
         c.aiPath = [];
       }
 
       if (targetRoom.doorBroken || !targetRoom.doorClosed) {
-        const bc = tileCenter(targetRoom.bed[0], targetRoom.bed[1]);
+        const tBed = this.getSleeperBed(targetRoom, targetOwner.id) || targetRoom.beds[0];
+        const bc = tileCenter(tBed.tx, tBed.ty);
         const curTx = Math.floor(c.x / TILE_SIZE);
         const curTy = Math.floor(c.y / TILE_SIZE);
         if (c.aiPath.length === 0 && c.aiThinkCd <= 0) {
-          c.aiPath = this.findPath(curTx, curTy, targetRoom.bed[0], targetRoom.bed[1], 'hunter');
+          c.aiPath = this.findPath(curTx, curTy, tBed.tx, tBed.ty, 'hunter');
           c.aiThinkCd = 0.45;
         }
         if (c.aiPath.length > 0) {
@@ -1833,44 +2033,65 @@ export class GameEngine {
   checkAutoBed(s) {
     const isRevived = (s.reviveCount || 0) > 0;
     for (const room of this.rooms) {
-      const curOwner = room.ownerId ? this.getSleeper(room.ownerId) : null;
-      const hasLivingOwner = !!(curOwner && curOwner.alive);
-      if (hasLivingOwner) continue;
+      if (!this.roomHasFreeBed(room)) continue;
       if (room.doorBroken && !isRevived) continue;
       const tx = Math.floor(s.x / TILE_SIZE);
       const ty = Math.floor(s.y / TILE_SIZE);
       if (!isTileInRoom(room, tx, ty)) continue;
-      const bc = tileCenter(room.bed[0], room.bed[1]);
-      if (dist(s.x, s.y, bc.x, bc.y) <= 1.35 * TILE_SIZE) {
-        room.ownerId = s.id;
-        room.ownerDead = false;
-        if (room.doorBroken) {
-          const lv1 = DOOR_LEVELS[1];
-          room.doorBroken = false;
-          room.doorLv = 1;
-          room.doorMaxHp = lv1.hp;
-          room.doorHp = lv1.hp;
-          room.doorRebuildCd = 0;
+
+      let chosenBed = null;
+      for (const bed of room.beds) {
+        const bedOwner = bed.ownerId ? this.getSleeper(bed.ownerId) : null;
+        if (bedOwner && bedOwner.alive) continue;
+        const bc = tileCenter(bed.tx, bed.ty);
+        if (dist(s.x, s.y, bc.x, bc.y) <= 1.35 * TILE_SIZE) {
+          chosenBed = bed;
+          break;
         }
-        room.doorClosed = true;
-        s.state = 'sleeping';
-        s.roomId = room.id;
-        s.x = bc.x;
-        s.y = bc.y;
-        s.inputDx = 0;
-        s.inputDy = 0;
-        s.moveTarget = null;
+      }
+      if (!chosenBed) continue;
+
+      const bc = tileCenter(chosenBed.tx, chosenBed.ty);
+      chosenBed.ownerId = s.id;
+      room.everOccupied = true;
+      if (room.doorBroken) {
+        const lv1 = DOOR_LEVELS[1];
+        room.doorBroken = false;
+        room.doorLv = 1;
+        room.doorMaxHp = lv1.hp;
+        room.doorHp = lv1.hp;
+        room.doorRebuildCd = 0;
+      }
+      room.doorClosed = true;
+      s.state = 'sleeping';
+      s.roomId = room.id;
+      s.bedIdx = chosenBed.idx;
+      s.x = bc.x;
+      s.y = bc.y;
+      s.inputDx = 0;
+      s.inputDy = 0;
+      s.moveTarget = null;
+      s.ecoTimer = 0.85;
+
+      if (room.isDuo) {
+        room.sharedGold += s.gold + 30;
+        room.sharedPower += s.power;
+        this.syncDuoWallet(room);
+      } else {
         s.gold += 30;
-        s.ecoTimer = 0.85;
-        // Claim any pre-spawned abandoned fixtures inside the room!
-        let inherited = 0;
-        for (const b of Object.values(room.buildings)) {
-          if (b.abandoned) {
-            b.abandoned = false;
-            inherited++;
-          }
+      }
+      this.syncRoomMeta(room);
+
+      // Claim any pre-spawned abandoned fixtures inside the room!
+      let inherited = 0;
+      for (const b of Object.values(room.buildings)) {
+        if (b.abandoned) {
+          b.abandoned = false;
+          inherited++;
         }
-        // Prompt any other walking AI sleepers targeting or inside this room to reroute out immediately
+      }
+      // If no free beds remain in this room, reroute other walking AI sleepers away
+      if (!this.roomHasFreeBed(room)) {
         for (const other of this.sleepers) {
           if (other.id === s.id || !other.alive || other.state !== 'walking') continue;
           if (other.isAI && (other.aiTargetRoomId === room.id || this.isSleeperInsideOrExitingRoom(other.id, room))) {
@@ -1878,16 +2099,18 @@ export class GameEngine {
             other.aiPath = [];
           }
         }
-        this.pushEvent('bedClaim', {
-          sleeperId: s.id,
-          name: s.name,
-          roomId: room.id,
-          roomName: room.name,
-          hasGrave: room.hasGrave,
-          inherited,
-        });
-        return;
       }
+      this.pushEvent('bedClaim', {
+        sleeperId: s.id,
+        name: s.name,
+        roomId: room.id,
+        roomName: room.name,
+        isDuo: room.isDuo,
+        bedIdx: chosenBed.idx,
+        hasGrave: room.hasGrave,
+        inherited,
+      });
+      return;
     }
   }
 
@@ -2018,7 +2241,7 @@ export class GameEngine {
       let targetRoom = null;
       let bestDist = 1.48 * TILE_SIZE;
       for (const room of this.rooms) {
-        if (!room.ownerId || !room.doorClosed || room.doorBroken) continue;
+        if (!this.roomHasLivingOwner(room) || !room.doorClosed || room.doorBroken) continue;
         const dc = tileCenter(room.door[0], room.door[1]);
         const d = dist(h.x, h.y, dc.x, dc.y);
         if (d <= bestDist) {
@@ -2119,14 +2342,17 @@ export class GameEngine {
     if (s.roomId !== null) {
       const room = this.getRoom(s.roomId);
       if (room) {
-        room.ownerDead = true;
+        for (const b of room.beds) {
+          if (b.ownerId === s.id) b.ownerId = null;
+        }
+        this.syncRoomMeta(room);
       }
     }
     this.grantHunterXp(HUNTER_XP_KILL);
 
     const condolence = 30 + Math.floor(this.elapsed * 0.5);
     for (const other of this.sleepers) {
-      if (other.alive) other.gold += condolence;
+      if (other.alive) this.addResources(other, condolence, 0);
     }
 
     this.pendingMinions.push({
@@ -2186,8 +2412,7 @@ export class GameEngine {
 
     const isRevived = (s.reviveCount || 0) > 0;
     const canClaimRoom = (r) => {
-      const o = r.ownerId ? this.getSleeper(r.ownerId) : null;
-      if (o && o.alive) return false;
+      if (!this.roomHasFreeBed(r)) return false;
       if (r.doorBroken && !isRevived) return false;
       return true;
     };
@@ -2196,15 +2421,16 @@ export class GameEngine {
       const candidates = [];
       for (const r of this.rooms) {
         if (!canClaimRoom(r)) continue;
-        const bc = tileCenter(r.bed[0], r.bed[1]);
-        candidates.push({ r, d: dist(s.x, s.y, bc.x, bc.y) + (r.doorBroken ? 120 : 0) });
+        const fb = this.getRoomFreeBed(r, s.x, s.y) || r.beds[0];
+        const bc = tileCenter(fb.tx, fb.ty);
+        candidates.push({ r, fb, d: dist(s.x, s.y, bc.x, bc.y) + (r.doorBroken ? 120 : 0) });
       }
       candidates.sort((a, b) => a.d - b.d);
       targetRoom = null;
       s.aiPath = [];
       for (const c of candidates) {
-        const path = this.findPath(curTx, curTy, c.r.bed[0], c.r.bed[1], 'sleeper', s.id);
-        if (path.length > 0 || (curTx === c.r.bed[0] && curTy === c.r.bed[1])) {
+        const path = this.findPath(curTx, curTy, c.fb.tx, c.fb.ty, 'sleeper', s.id);
+        if (path.length > 0 || (curTx === c.fb.tx && curTy === c.fb.ty)) {
           targetRoom = c.r;
           s.aiTargetRoomId = c.r.id;
           s.aiPath = path;
@@ -2225,8 +2451,9 @@ export class GameEngine {
       }
     }
 
-    if (targetRoom && s.aiPath.length === 0) {
-      s.aiPath = this.findPath(curTx, curTy, targetRoom.bed[0], targetRoom.bed[1], 'sleeper', s.id);
+    const targetBed = targetRoom ? (this.getRoomFreeBed(targetRoom, s.x, s.y) || targetRoom.beds[0]) : null;
+    if (targetRoom && targetBed && s.aiPath.length === 0) {
+      s.aiPath = this.findPath(curTx, curTy, targetBed.tx, targetBed.ty, 'sleeper', s.id);
     }
 
     if (s.aiPath.length > 0) {
@@ -2237,8 +2464,8 @@ export class GameEngine {
       } else {
         this.moveEntity(s, nc.x - s.x, nc.y - s.y, s.speed, dt, 'sleeper');
       }
-    } else if (targetRoom) {
-      const bc = tileCenter(targetRoom.bed[0], targetRoom.bed[1]);
+    } else if (targetRoom && targetBed) {
+      const bc = tileCenter(targetBed.tx, targetBed.ty);
       this.moveEntity(s, bc.x - s.x, bc.y - s.y, s.speed, dt, 'sleeper');
     }
   }
@@ -2285,10 +2512,11 @@ export class GameEngine {
     const repairs = buildings.filter(b => b.type === 'repair');
     const mines = buildings.filter(b => b.type === 'mine');
 
+    const myBed = this.getSleeperBed(room, s.id) || room.beds[0];
     const findEmptyTile = (preferNearDoor = false) => {
       const candidates = [];
       for (const { tx: x, ty: y } of getRoomInteriorTiles(room)) {
-        if (x === room.bed[0] && y === room.bed[1]) continue;
+        if (this.isBedTile(room, x, y)) continue;
         if (!room.buildings[`${x},${y}`]) {
           const d = Math.hypot(x - room.door[0], y - room.door[1]);
           candidates.push({ tx: x, ty: y, d });
@@ -2310,7 +2538,7 @@ export class GameEngine {
       if (this.handleCommand(s.id, { type: 'upgradeBuilding', tx: turrets[0].tx, ty: turrets[0].ty }).ok) return;
     }
 
-    const nextBed = BED_LEVELS[room.bedLv + 1];
+    const nextBed = BED_LEVELS[myBed.bedLv + 1];
     if (nextBed) {
       if (room.doorLv < nextBed.reqDoor) {
         if (this.handleCommand(s.id, { type: 'upgradeDoor' }).ok) return;
@@ -2460,7 +2688,7 @@ export class GameEngine {
     let targetRoom = this.getRoom(h.aiTargetRoomId);
     h.aiDoorTimer += dt;
 
-    const targetInvalid = !targetRoom || !targetRoom.ownerId || !this.getSleeper(targetRoom.ownerId)?.alive || targetRoom.doorBroken;
+    const targetInvalid = !targetRoom || !this.roomHasLivingOwner(targetRoom) || targetRoom.doorBroken;
     const stalledOnStrongDoor = targetRoom && h.aiDoorTimer > 11.0 && (targetRoom.doorHp / Math.max(1, targetRoom.doorMaxHp)) > 0.65;
     const maxEngageExceeded = h.aiDoorTimer > 18;
 
@@ -2468,7 +2696,7 @@ export class GameEngine {
       if (targetRoom && !targetInvalid && (stalledOnStrongDoor || maxEngageExceeded)) {
         h.aiRoomCooldowns[targetRoom.id] = 20;
       }
-      const occupied = this.rooms.filter(r => r.ownerId && this.getSleeper(r.ownerId)?.alive && !r.doorBroken);
+      const occupied = this.rooms.filter(r => this.roomHasLivingOwner(r) && !r.doorBroken);
       if (occupied.length > 0) {
         const scoreRoom = (r) => {
           const dc = tileCenter(r.door[0], r.door[1]);
@@ -2530,6 +2758,8 @@ export class GameEngine {
 
   getSnapshot() {
     return {
+      gameMode: this.gameMode,
+      aiDifficulty: this.aiDifficulty,
       elapsed: Math.round(this.elapsed * 10) / 10,
       prepTimer: Math.max(0, Math.round(this.prepTimer * 10) / 10),
       phase: this.phase,
@@ -2542,6 +2772,7 @@ export class GameEngine {
         alive: s.alive,
         state: s.state,
         roomId: s.roomId,
+        bedIdx: s.bedIdx,
         x: Math.round(s.x),
         y: Math.round(s.y),
         facing: Math.round(s.facing * 100) / 100,
@@ -2611,7 +2842,10 @@ export class GameEngine {
       })),
       rooms: this.rooms.map(r => ({
         id: r.id,
+        isDuo: !!r.isDuo,
         ownerId: r.ownerId,
+        ownerIds: r.beds.filter(b => b.ownerId && this.getSleeper(b.ownerId)?.alive).map(b => b.ownerId),
+        beds: r.beds.map(b => ({ idx: b.idx, tx: b.tx, ty: b.ty, ownerId: b.ownerId, bedLv: b.bedLv })),
         ownerDead: !!r.ownerDead,
         hasGrave: r.hasGrave,
         doorClosed: r.doorClosed,

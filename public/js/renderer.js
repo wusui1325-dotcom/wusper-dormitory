@@ -5,10 +5,11 @@ import {
   BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, TURRET_BRANCHES, getTurretEffectiveStats, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
   HUNTER_DROP_DEFS,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
+  normalizeGameMode, getRoomDefsForMode, getRoomBedCoords,
   createMapGrid, isTileInRoom, getRoomInteriorTiles,
-} from './constants.js?v=20261228-5';
+} from './constants.js?v=20261228-6';
 
-const VER = '20261228-5';
+const VER = '20261228-6';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
@@ -98,7 +99,9 @@ export class GameRenderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
-    this.grid = createMapGrid();
+    this.gameMode = 'classic';
+    this.roomDefs = getRoomDefsForMode(this.gameMode);
+    this.grid = createMapGrid(this.gameMode);
     this.images = {};
     this.loaded = false;
 
@@ -210,7 +213,7 @@ export class GameRenderer {
 
     // 4. Dormitory room floors
     const roomPat = this.images.floor_room ? ctx.createPattern(this.images.floor_room, 'repeat') : null;
-    for (const def of ROOM_DEFS) {
+    for (const def of this.roomDefs) {
       ctx.fillStyle = roomPat || '#33363b';
       const rects = def.rects || [[def.x, def.y, def.w, def.h]];
       for (const [bx, by, bw, bh] of rects) {
@@ -241,6 +244,15 @@ export class GameRenderer {
     }
 
     this.staticMapDirty = false;
+  }
+
+  setGameMode(mode) {
+    const norm = normalizeGameMode(mode);
+    if (norm === this.gameMode) return;
+    this.gameMode = norm;
+    this.roomDefs = getRoomDefsForMode(this.gameMode);
+    this.grid = createMapGrid(this.gameMode);
+    this.staticMapDirty = true;
   }
 
   resetSmooth() {
@@ -408,8 +420,9 @@ export class GameRenderer {
     return me.gold >= (next.costGold || 0) && me.power >= (next.costPower || 0);
   }
 
-  canUpgradeBed(me, room) {
-    const next = BED_LEVELS[room.bedLv + 1];
+  canUpgradeBed(me, room, bedLv = null) {
+    const lv = bedLv !== null ? bedLv : room.bedLv;
+    const next = BED_LEVELS[lv + 1];
     if (!next) return false;
     if (room.doorLv < next.reqDoor) return false;
     return me.gold >= next.costGold && me.power >= next.costPower;
@@ -450,6 +463,9 @@ export class GameRenderer {
   }
 
   render(state, myPlayerId, myRole, dt) {
+    if (state && state.gameMode && state.gameMode !== this.gameMode) {
+      this.setGameMode(state.gameMode);
+    }
     if (this.staticMapDirty) {
       this.rebuildStaticMap();
     }
@@ -568,7 +584,7 @@ export class GameRenderer {
     const upPulse = 0.5 + 0.5 * Math.sin(state.elapsed * 4.5);
 
     for (const rState of state.rooms) {
-      const def = ROOM_DEFS[rState.id];
+      const def = this.roomDefs[rState.id] || ROOM_DEFS[rState.id];
       const rx = def.x * TILE_SIZE;
       const ry = def.y * TILE_SIZE;
       const rw = def.w * TILE_SIZE;
@@ -576,15 +592,23 @@ export class GameRenderer {
       if (rx + rw < visL || rx > visR || ry + rh < visT || ry > visB) continue;
 
       const isMine = mySleeper && mySleeper.roomId === rState.id;
-
+      const hasOwner = !!(rState.ownerId || (rState.ownerIds && rState.ownerIds.length > 0));
+      const hasInnerWalls = !!(def.innerWalls && def.innerWalls.length > 0);
       const rects = def.rects || [[def.x, def.y, def.w, def.h]];
-      if (rState.ownerId) {
+
+      if (hasOwner) {
         ctx.fillStyle = isMine ? 'rgba(218, 178, 102, 0.12)' : 'rgba(195, 165, 110, 0.06)';
       } else {
         ctx.fillStyle = 'rgba(10, 12, 16, 0.34)';
       }
-      for (const [bx, by, bw, bh] of rects) {
-        ctx.fillRect(bx * TILE_SIZE, by * TILE_SIZE, bw * TILE_SIZE, bh * TILE_SIZE);
+      if (hasInnerWalls) {
+        for (const { tx, ty } of getRoomInteriorTiles(def)) {
+          ctx.fillRect(tx * TILE_SIZE, ty * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+        }
+      } else {
+        for (const [bx, by, bw, bh] of rects) {
+          ctx.fillRect(bx * TILE_SIZE, by * TILE_SIZE, bw * TILE_SIZE, bh * TILE_SIZE);
+        }
       }
 
       if (rState.overdriveTimer > 0) {
@@ -605,20 +629,26 @@ export class GameRenderer {
       if (isMine && mySleeper.state === 'sleeping') {
         ctx.strokeStyle = 'rgba(200, 162, 88, 0.22)';
         ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (const [bx, by, bw, bh] of rects) {
-          const x0 = bx * TILE_SIZE, y0 = by * TILE_SIZE;
-          const x1 = (bx + bw) * TILE_SIZE, y1 = (by + bh) * TILE_SIZE;
-          for (let gx = bx; gx <= bx + bw; gx++) {
-            ctx.moveTo(gx * TILE_SIZE, y0);
-            ctx.lineTo(gx * TILE_SIZE, y1);
+        if (hasInnerWalls) {
+          for (const { tx, ty } of getRoomInteriorTiles(def)) {
+            ctx.strokeRect(tx * TILE_SIZE + 0.5, ty * TILE_SIZE + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
           }
-          for (let gy = by; gy <= by + bh; gy++) {
-            ctx.moveTo(x0, gy * TILE_SIZE);
-            ctx.lineTo(x1, gy * TILE_SIZE);
+        } else {
+          ctx.beginPath();
+          for (const [bx, by, bw, bh] of rects) {
+            const x0 = bx * TILE_SIZE, y0 = by * TILE_SIZE;
+            const x1 = (bx + bw) * TILE_SIZE, y1 = (by + bh) * TILE_SIZE;
+            for (let gx = bx; gx <= bx + bw; gx++) {
+              ctx.moveTo(gx * TILE_SIZE, y0);
+              ctx.lineTo(gx * TILE_SIZE, y1);
+            }
+            for (let gy = by; gy <= by + bh; gy++) {
+              ctx.moveTo(x0, gy * TILE_SIZE);
+              ctx.lineTo(x1, gy * TILE_SIZE);
+            }
           }
+          ctx.stroke();
         }
-        ctx.stroke();
       }
 
       if (this.selectedTile && isMine) {
@@ -651,15 +681,23 @@ export class GameRenderer {
         }
       }
 
-      const owner = rState.ownerId ? state.sleepers.find(s => s.id === rState.ownerId) : null;
-      ctx.fillStyle = isMine ? '#e8cfa0' : (rState.hasGrave ? '#d9bc7a' : 'rgba(220, 215, 205, 0.65)');
+      const livingOwners = (rState.beds && rState.beds.length > 0)
+        ? rState.beds.map(b => b.ownerId ? state.sleepers.find(s => s.id === b.ownerId) : null).filter(o => o && o.alive)
+        : (rState.ownerId ? [state.sleepers.find(s => s.id === rState.ownerId)].filter(Boolean) : []);
+      ctx.fillStyle = isMine ? '#e8cfa0' : (rState.isDuo ? '#a7d7ff' : (rState.hasGrave ? '#d9bc7a' : 'rgba(220, 215, 205, 0.65)'));
       ctx.font = '600 11px "Noto Sans TC", sans-serif';
       ctx.textAlign = 'left';
       const graveTag = rState.hasGrave ? ' [聚財+20%]' : '';
       const overdriveTag = rState.overdriveTimer > 0 ? ' [超載]' : '';
-      const label = owner
-        ? `${def.name} · ${owner.name}${owner.alive ? '' : ' (陣亡)'}${graveTag}${overdriveTag}`
-        : `${def.name} · 空房${graveTag}`;
+      const duoTag = rState.isDuo ? ` [${livingOwners.length}/2人]` : '';
+      let label;
+      if (livingOwners.length > 0) {
+        label = `${def.name} · ${livingOwners.map(o => o.name).join(' & ')}${duoTag}${graveTag}${overdriveTag}`;
+      } else if (rState.ownerDead) {
+        label = `${def.name} · (陣亡)${graveTag}`;
+      } else {
+        label = `${def.name} · ${rState.isDuo ? '雙人空房' : '空房'}${duoTag}${graveTag}`;
+      }
       const lx = (def.labelPos ? def.labelPos[0] : def.x) * TILE_SIZE;
       const ly = (def.labelPos ? def.labelPos[1] : def.y) * TILE_SIZE;
       ctx.fillText(label, lx + 6, ly + 14);
@@ -672,7 +710,7 @@ export class GameRenderer {
 
     // 4. Doors, Beds & Buildings (viewport culled + green upgradeable frames)
     for (const rState of state.rooms) {
-      const def = ROOM_DEFS[rState.id];
+      const def = this.roomDefs[rState.id] || ROOM_DEFS[rState.id];
       const rx = (def.x - 1) * TILE_SIZE;
       const ry = (def.y - 1) * TILE_SIZE;
       const rw = (def.w + 2) * TILE_SIZE;
@@ -682,7 +720,13 @@ export class GameRenderer {
       const isMine = showUpgradeHighlights && mySleeper.roomId === rState.id;
 
       this.drawDoor(ctx, def, rState, isMine && this.canUpgradeDoor(mySleeper, rState), upPulse);
-      this.drawBed(ctx, def, rState, state, isMine && this.canUpgradeBed(mySleeper, rState), upPulse, myPlayerId);
+      const beds = (rState.beds && rState.beds.length > 0)
+        ? rState.beds
+        : getRoomBedCoords(def).map((c, idx) => ({ idx, tx: c[0], ty: c[1], ownerId: rState.ownerId, bedLv: rState.bedLv }));
+      for (const bed of beds) {
+        const isMyBed = isMine && bed.ownerId === myPlayerId;
+        this.drawBed(ctx, def, rState, state, isMyBed && this.canUpgradeBed(mySleeper, rState, bed.bedLv), upPulse, myPlayerId, bed);
+      }
 
       for (const b of rState.buildings) {
         const canUp = isMine && this.canUpgradeBuilding(b, mySleeper, rState);
@@ -1124,15 +1168,18 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  drawBed(ctx, def, rState, state, canUpgrade, upPulse, myPlayerId) {
-    const [bx, by] = def.bed;
+  drawBed(ctx, def, rState, state, canUpgrade, upPulse, myPlayerId, bedObj = null) {
+    const bx = bedObj ? bedObj.tx : def.bed[0];
+    const by = bedObj ? bedObj.ty : def.bed[1];
+    const bedLv = bedObj ? bedObj.bedLv : rState.bedLv;
+    const bedOwnerId = bedObj ? bedObj.ownerId : rState.ownerId;
     const px = bx * TILE_SIZE;
     const py = by * TILE_SIZE;
-    const spriteKey = getBedSpriteKey(rState.bedLv);
+    const spriteKey = getBedSpriteKey(bedLv);
     const img = this.images[spriteKey] || this.images.bed;
 
     const popScale = this.getPopScale(bx, by);
-    const owner = rState.ownerId ? state.sleepers.find(s => s.id === rState.ownerId) : null;
+    const owner = bedOwnerId ? state.sleepers.find(s => s.id === bedOwnerId) : null;
 
     ctx.save();
     ctx.save();
@@ -1171,7 +1218,7 @@ export class GameRenderer {
       ctx.fillStyle = '#e4c47a';
       ctx.font = '700 10px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`床 Lv.${rState.bedLv}`, px + TILE_SIZE / 2, py + TILE_SIZE - 5);
+      ctx.fillText(`床 Lv.${bedLv}`, px + TILE_SIZE / 2, py + TILE_SIZE - 5);
 
       // Sleeper name tag directly above head while in bed
       const isMe = owner.id === myPlayerId;
@@ -1425,12 +1472,16 @@ export class GameRenderer {
     const sy = mh / WORLD_H;
 
     for (const rState of state.rooms) {
-      const def = ROOM_DEFS[rState.id];
-      const owner = rState.ownerId ? state.sleepers.find(s => s.id === rState.ownerId) : null;
-      if (owner && owner.id === myPlayerId) {
-        ctx.fillStyle = 'rgba(200, 162, 88, 0.55)';
-      } else if (owner && owner.alive) {
-        ctx.fillStyle = 'rgba(92, 130, 106, 0.45)';
+      const def = this.roomDefs[rState.id] || ROOM_DEFS[rState.id];
+      const ownerIds = rState.ownerIds || (rState.ownerId ? [rState.ownerId] : []);
+      const isMine = ownerIds.includes(myPlayerId);
+      const hasAlive = ownerIds.some(id => state.sleepers.find(s => s.id === id)?.alive);
+      if (isMine) {
+        ctx.fillStyle = 'rgba(200, 162, 88, 0.58)';
+      } else if (hasAlive) {
+        ctx.fillStyle = rState.isDuo ? 'rgba(96, 165, 250, 0.46)' : 'rgba(92, 130, 106, 0.45)';
+      } else if (rState.isDuo) {
+        ctx.fillStyle = 'rgba(96, 165, 250, 0.28)';
       } else if (rState.hasGrave) {
         ctx.fillStyle = 'rgba(182, 148, 76, 0.35)';
       } else {

@@ -10,6 +10,79 @@ export const WORLD_H = MAP_ROWS * TILE_SIZE;
 export const PREP_SECONDS = 30;
 export const SLEEPER_COUNT = 6;
 
+export const GAME_MODES = {
+  classic: {
+    id: 'classic',
+    name: '經典模式',
+    enName: 'CLASSIC 6V1',
+    badge: '6 躺平者 VS 1 獵夢者',
+    maxPoolSlots: 7,
+    minPoolPlayers: 2,
+    sleeperCount: 6,
+    defaultAiDiff: 'normal',
+    forceAiDiff: null,
+    allowHunterVote: true,
+    allowHunterRole: true,
+    onlineAllSleepers: false,
+    art: '/assets/mode_classic.jpg',
+    desc: '經典 7 人非對稱生存對抗。1 名玩家化身獵夢者，其餘玩家與 AI 組成 6 人躺平陣容各自守房發育。',
+    tags: ['最多 7 人匹配', '投票 / 隨機獵夢者', '12 間獨立宿舍'],
+  },
+  duo: {
+    id: 'duo',
+    name: '雙人模式',
+    enName: 'DUO CO-OP',
+    badge: '雙人合租大宅 · 資源建築共用',
+    maxPoolSlots: 2,
+    minPoolPlayers: 2,
+    sleeperCount: 6,
+    defaultAiDiff: 'hard',
+    forceAiDiff: 'hard',
+    allowHunterVote: false,
+    allowHunterRole: true,
+    onlineAllSleepers: true,
+    art: '/assets/mode_duo.jpg',
+    desc: '固定改版地圖！中庭改建為超大雙人合租大宅，雙床隔間各自產出，共享金幣電力與所有房內防線，聯手對抗進階獵夢者。',
+    tags: ['雙人專屬匹配池', '雙床獨立產出 · 資源共用', '進階 AI 難度'],
+  },
+};
+
+export function normalizeGameMode(mode) {
+  return mode === 'duo' ? 'duo' : 'classic';
+}
+
+export const DUO_ROOM_ID = 5;
+
+export const DUO_SUITE_DEF = {
+  id: 5,
+  name: 'C1 雙人合租大宅',
+  isDuo: true,
+  x: 31, y: 12, w: 10, h: 10,
+  rects: [[31, 12, 10, 10]],
+  innerWalls: [[36, 16], [37, 16], [38, 16], [39, 16], [40, 16]],
+  door: [30, 16],
+  bed: [38, 13],
+  beds: [[38, 13], [38, 20]],
+  facing: 'W',
+  labelPos: [31, 12],
+};
+
+export function getRoomDefsForMode(gameMode = 'classic') {
+  if (normalizeGameMode(gameMode) === 'duo') {
+    return ROOM_DEFS.map(r => (r.id === DUO_ROOM_ID ? DUO_SUITE_DEF : r));
+  }
+  return ROOM_DEFS;
+}
+
+export function getRoomBedCoords(room) {
+  if (!room) return [];
+  if (Array.isArray(room.beds) && room.beds.length > 0) {
+    return room.beds.map(b => (Array.isArray(b) ? b : [b.tx, b.ty]));
+  }
+  return room.bed ? [room.bed] : [];
+}
+
+
 // Tile types
 export const T_VOID = 0;
 export const T_HALL = 1;
@@ -675,8 +748,17 @@ export function getHunterTitle(lv) {
   return '陰影行者';
 }
 
+export function isInnerWallInRoom(room, tx, ty) {
+  if (!room || !room.innerWalls) return false;
+  for (const [wx, wy] of room.innerWalls) {
+    if (wx === tx && wy === ty) return true;
+  }
+  return false;
+}
+
 export function isTileInRoom(room, tx, ty) {
   if (!room) return false;
+  if (isInnerWallInRoom(room, tx, ty)) return false;
   if (room.rects) {
     for (const [rx, ry, rw, rh] of room.rects) {
       if (tx >= rx && tx < rx + rw && ty >= ry && ty < ry + rh) return true;
@@ -694,6 +776,7 @@ export function getRoomInteriorTiles(room) {
     for (const [rx, ry, rw, rh] of room.rects) {
       for (let y = ry; y < ry + rh; y++) {
         for (let x = rx; x < rx + rw; x++) {
+          if (isInnerWallInRoom(room, x, y)) continue;
           const k = y * MAP_COLS + x;
           if (!seen.has(k)) {
             seen.add(k);
@@ -706,13 +789,14 @@ export function getRoomInteriorTiles(room) {
   }
   for (let y = room.y; y < room.y + room.h; y++) {
     for (let x = room.x; x < room.x + room.w; x++) {
+      if (isInnerWallInRoom(room, x, y)) continue;
       tiles.push({ tx: x, ty: y });
     }
   }
   return tiles;
 }
 
-export function createMapGrid() {
+export function createMapGrid(gameMode = 'classic') {
   const grid = Array.from({ length: MAP_ROWS }, () => new Uint8Array(MAP_COLS));
 
   for (let y = 0; y < MAP_ROWS; y++) {
@@ -725,8 +809,10 @@ export function createMapGrid() {
     }
   }
 
+  const defs = getRoomDefsForMode(gameMode);
+
   // Stamp non-rectangular room interiors and wrap every interior tile with a 1-tile 8-neighbor perimeter wall
-  for (const r of ROOM_DEFS) {
+  for (const r of defs) {
     const interior = getRoomInteriorTiles(r);
     for (const { tx, ty } of interior) {
       for (let dy = -1; dy <= 1; dy++) {
@@ -742,8 +828,18 @@ export function createMapGrid() {
     for (const { tx, ty } of interior) {
       grid[ty][tx] = T_ROOM;
     }
+    if (r.innerWalls) {
+      for (const [wx, wy] of r.innerWalls) {
+        if (wx > 0 && wx < MAP_COLS - 1 && wy > 0 && wy < MAP_ROWS - 1) {
+          grid[wy][wx] = T_WALL;
+        }
+      }
+    }
     grid[r.door[1]][r.door[0]] = T_DOOR;
-    grid[r.bed[1]][r.bed[0]] = T_BED;
+    const bedCoords = getRoomBedCoords(r);
+    for (const [bx, by] of bedCoords) {
+      grid[by][bx] = T_BED;
+    }
   }
 
   for (const [px, py] of MAP_PILLARS) {
@@ -762,8 +858,9 @@ export function createMapGrid() {
   return grid;
 }
 
-export function getRoomAtTile(tx, ty) {
-  for (const r of ROOM_DEFS) {
+export function getRoomAtTile(tx, ty, gameMode = 'classic') {
+  const defs = getRoomDefsForMode(gameMode);
+  for (const r of defs) {
     if (isTileInRoom(r, tx, ty)) return r;
     if (tx === r.door[0] && ty === r.door[1]) return r;
   }

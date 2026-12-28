@@ -6,111 +6,239 @@
   <title>Wusper Dormitory — 猛鬼宿舍</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css?v=20261228-5" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@600;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css?v=20261228-6" />
 </head>
 <body>
   <!-- Screen 1: First-Entry Nickname -->
-  <section id="screen-nickname" class="screen">
-    <div class="card card-narrow">
+  <section id="screen-nickname" class="screen screen-center nickname-screen">
+    <div class="lobby-bg-layer" aria-hidden="true"></div>
+    <div class="card card-narrow card-glass-hero">
       <div class="brand-mark">WUSPER DORMITORY</div>
       <h1 class="title-serif">猛鬼宿舍</h1>
       <p class="subtitle">午夜關燈前，請先登記你的住宿暱稱。</p>
-      <form id="nickname-form" class="stack">
+      <form id="nickname-form" class="form-stack">
         <label class="field-label" for="nickname-input">玩家暱稱（2 至 16 字）</label>
         <input id="nickname-input" class="text-input" type="text" maxlength="16" autocomplete="off" placeholder="輸入你的暱稱" required />
-        <button type="submit" class="btn btn-primary btn-lg">確認進入</button>
+        <button type="submit" class="btn btn-primary btn-lg">確認進入宿舍</button>
       </form>
     </div>
   </section>
 
-  <!-- Screen 2: Beautified Idle Lobby (No Auto-Matchmaking) -->
+  <!-- Screen 2: Modern Game-Launcher Lobby -->
   <section id="screen-lobby" class="screen lobby-screen hidden">
+    <div class="lobby-bg-layer" aria-hidden="true"></div>
+    <div class="lobby-ambient-glow" aria-hidden="true"></div>
+
     <header class="lobby-header">
       <div class="lobby-brand">
         <span class="brand-mark">WUSPER DORMITORY</span>
-        <span class="brand-sub">猛鬼宿舍 · 聯機對抗版</span>
+        <span class="brand-sub">猛鬼宿舍 · 多模式聯機版</span>
       </div>
       <div class="lobby-user">
-        <div class="user-dossier">
-          <span class="user-label">登記宿友</span>
+        <div class="user-pill">
+          <span class="user-dot"></span>
+          <span class="user-caption">宿友</span>
           <strong id="lobby-nickname" class="user-name"></strong>
+          <button id="btn-edit-name" class="btn btn-ghost btn-xs" type="button">更改</button>
         </div>
-        <button id="btn-edit-name" class="btn btn-ghost btn-sm" type="button">更改暱稱</button>
       </div>
     </header>
 
-    <main class="lobby-main">
-      <div class="lobby-hero-card">
-        <div class="lobby-hero-top">
-          <div class="hero-emblems">
-            <div class="emblem-box">
-              <img src="/assets/sleeper.png?v=20261228-5" alt="躺平者" />
-              <span>躺平者 × 6</span>
+    <main class="lobby-stage">
+      <div class="lobby-grid">
+        <!-- Left: Atmospheric Hero Showcase -->
+        <div class="lobby-showcase">
+          <div class="hero-live-pill">
+            <span class="live-dot"></span>
+            <span>全新雙人合租模式上線 · 獨立匹配池</span>
+          </div>
+
+          <h1 class="title-serif hero-display-title">猛鬼宿舍</h1>
+          <p class="hero-tagline">
+            午夜鐘聲響起，鎖緊房門、升級床鋪與黑科技防線，在黎明前擊退獵夢者。
+            支援 <strong>經典 7 人對抗</strong> 與全新 <strong>雙人合租大宅</strong> 模式。
+          </p>
+
+          <div class="hero-versus-strip">
+            <div class="vs-card vs-sleeper">
+              <div class="vs-avatar-wrap">
+                <img src="/assets/sleeper.png?v=20261228-6" alt="躺平者" />
+              </div>
+              <div class="vs-info">
+                <span class="vs-role">躺平者陣營</span>
+                <strong>發育築防 · 協力生存</strong>
+              </div>
             </div>
-            <div class="emblem-divider">VS</div>
-            <div class="emblem-box emblem-hunter">
-              <img src="/assets/hunter.png?v=20261228-5" alt="獵夢者" />
-              <span>獵夢者 × 1</span>
+            <div class="vs-badge">VS</div>
+            <div class="vs-card vs-hunter">
+              <div class="vs-avatar-wrap">
+                <img src="/assets/hunter.png?v=20261228-6" alt="獵夢者" />
+              </div>
+              <div class="vs-info">
+                <span class="vs-role">獵夢者陣營</span>
+                <strong>越戰越強 · 破門獵殺</strong>
+              </div>
             </div>
           </div>
 
-          <div class="hero-copy">
-            <div class="section-tag">午夜宿舍生存對抗</div>
-            <h1 class="title-serif hero-title">猛鬼宿舍</h1>
-            <p class="match-desc">
-              進入 7 人匹配準備室，所有就座玩家準備就緒後立即開局。<br />
-              系統隨機抽選 1 名玩家擔任獵夢者，其餘玩家為躺平者並以 AI 補滿 6 人陣容。
-            </p>
+          <div class="lobby-feature-chips">
+            <div class="feat-chip">
+              <span class="feat-num">01</span>
+              <div>
+                <strong>雙人合租大宅</strong>
+                <span>獨立隔間雙床 · 共用資源與防線</span>
+              </div>
+            </div>
+            <div class="feat-chip">
+              <span class="feat-num">02</span>
+              <div>
+                <strong>全設施獨立進化</strong>
+                <span>炮台分支專精 · 神秘魔盒 16 種奇遇</span>
+              </div>
+            </div>
+            <div class="feat-chip">
+              <span class="feat-num">03</span>
+              <div>
+                <strong>獨立模式匹配池</strong>
+                <span>經典 7 人局與雙人 2 人局各自成團</span>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div class="lobby-pillars">
-          <div class="pillar-item">
-            <span class="pillar-num">01</span>
-            <div>
-              <div class="pillar-title">30 秒開局部署</div>
-              <div class="pillar-desc">躺平者自中庭散開尋找幸運古碑房或遺留設施上床關門</div>
-            </div>
+        <!-- Right: Launchpad Action Dock -->
+        <aside class="lobby-dock">
+          <div class="dock-header">
+            <span class="section-tag">開始遊戲</span>
+            <h2>選擇出戰方式</h2>
+            <p>先選擇聯機匹配或人機訓練，再挑選遊玩模式。</p>
           </div>
-          <div class="pillar-item">
-            <span class="pillar-num">02</span>
-            <div>
-              <div class="pillar-title">全建築獨立進化</div>
-              <div class="pillar-desc">床鋪、房門、炮台、礦機與黑科技魔盒各自擁有獨立升級模型</div>
-            </div>
-          </div>
-          <div class="pillar-item">
-            <span class="pillar-num">03</span>
-            <div>
-              <div class="pillar-title">倀鬼獨立成長</div>
-              <div class="pillar-desc">陣亡宿友化為獨立等級倀鬼助攻，匹配中躺平者玩家陣亡即判獵夢者勝</div>
-            </div>
-          </div>
-        </div>
 
-        <div class="lobby-cta-stack">
-          <button id="btn-enter-pool" class="btn btn-primary btn-hero" type="button">
-            <span class="btn-hero-main">進入匹配</span>
-            <span class="btn-hero-sub">加入 7 人準備室 · 全員準備即刻開局</span>
-          </button>
+          <div class="dock-actions">
+            <button id="btn-enter-pool" class="launch-card launch-primary" type="button">
+              <div class="launch-top">
+                <span class="launch-tag">ONLINE MATCH</span>
+                <span class="launch-arrow" aria-hidden="true">→</span>
+              </div>
+              <div class="launch-title">線上匹配</div>
+              <div class="launch-desc">選擇經典模式或雙人模式，進入對應獨立匹配池組隊開局</div>
+              <div class="launch-meta">
+                <span>經典 2–7 人</span>
+                <span>雙人 2 人專場</span>
+              </div>
+            </button>
 
-          <button id="btn-open-training" class="btn btn-secondary btn-training-inline" type="button">
-            <span>人機訓練</span>
-            <span class="btn-sub">單人自由選擇躺平者或獵夢者練習</span>
-          </button>
-        </div>
+            <button id="btn-open-training" class="launch-card launch-secondary" type="button">
+              <div class="launch-top">
+                <span class="launch-tag">BOT TRAINING</span>
+                <span class="launch-arrow" aria-hidden="true">→</span>
+              </div>
+              <div class="launch-title">人機訓練</div>
+              <div class="launch-desc">單人自由挑選模式與陣營練手，雙人模式自動配置進階 AI</div>
+              <div class="launch-meta">
+                <span>即時開局</span>
+                <span>雙人強制進階 AI</span>
+              </div>
+            </button>
+          </div>
+
+          <div class="dock-mode-preview">
+            <div class="preview-label">目前開放模式</div>
+            <div class="preview-pills">
+              <span class="mode-mini-pill">經典模式 · 1v6</span>
+              <span class="mode-mini-pill is-new">雙人模式 · 合租大宅</span>
+            </div>
+          </div>
+        </aside>
       </div>
     </main>
   </section>
 
-  <!-- Screen 2B: 7-Player Match Pool & Ready Room -->
-  <section id="screen-pool" class="screen pool-screen hidden">
-    <header class="pool-header">
-      <button id="btn-pool-leave" class="btn btn-ghost btn-pool-exit" type="button">退出</button>
+  <!-- Screen 2M: Multi-Mode Selection Screen -->
+  <section id="screen-mode" class="screen mode-screen hidden">
+    <div class="lobby-bg-layer" aria-hidden="true"></div>
+
+    <header class="pool-header mode-header">
+      <button id="btn-mode-back" class="btn btn-ghost btn-pool-exit" type="button">返回大廳</button>
       <div class="pool-title-group">
-        <div class="section-tag">線上匹配池</div>
-        <h2 class="title-serif">匹配準備室</h2>
+        <div id="mode-flow-tag" class="section-tag">選擇遊戲模式</div>
+        <h2 id="mode-flow-title" class="title-serif">挑選戰場規則</h2>
+      </div>
+      <div id="mode-flow-pill" class="pool-badge">線上匹配</div>
+    </header>
+
+    <main class="mode-main">
+      <p id="mode-flow-desc" class="mode-intro">不同模式的線上匹配池完全獨立，點擊下方模式卡片即可進入下一步。</p>
+
+      <div class="mode-cards-grid">
+        <!-- Classic Mode Card -->
+        <button id="btn-pick-mode-classic" class="mode-card" type="button" data-mode="classic">
+          <div class="mode-card-art">
+            <img src="/assets/mode_classic.jpg?v=20261228-6" alt="經典模式" />
+            <div class="mode-card-art-fade"></div>
+            <span class="mode-art-badge">1v6 非對稱對抗</span>
+          </div>
+          <div class="mode-card-body">
+            <div class="mode-card-head">
+              <h3>經典模式</h3>
+              <span id="mode-classic-slot-tag" class="mode-slot-pill">7 人匹配池</span>
+            </div>
+            <p class="mode-card-desc">
+              原汁原味 12 房宿舍佈局。6 名躺平者各自佔領單人房發育防守，對抗 1 名獵夢者；線上匹配可投票指定獵夢者或隨機抽選。
+            </p>
+            <div class="mode-spec-list">
+              <span>獨立單人房</span>
+              <span>各自金幣電力</span>
+              <span>可投票獵夢者</span>
+            </div>
+            <div class="mode-card-cta">
+              <span id="mode-classic-cta-text">進入經典模式</span>
+              <span aria-hidden="true">→</span>
+            </div>
+          </div>
+        </button>
+
+        <!-- Duo Mode Card -->
+        <button id="btn-pick-mode-duo" class="mode-card mode-card-duo" type="button" data-mode="duo">
+          <div class="mode-card-art">
+            <img src="/assets/mode_duo.jpg?v=20261228-6" alt="雙人模式" />
+            <div class="mode-card-art-fade"></div>
+            <span class="mode-art-badge badge-duo">NEW · 雙人合租</span>
+          </div>
+          <div class="mode-card-body">
+            <div class="mode-card-head">
+              <h3>雙人模式</h3>
+              <span id="mode-duo-slot-tag" class="mode-slot-pill pill-duo">2 人獨立匹配池</span>
+            </div>
+            <p class="mode-card-desc">
+              固定改建 C1 為超大「雙人合租大宅」，內設兩張帶牆體隔間的床鋪。兩人共用金幣、電力與房內所有建築，但各自床鋪獨立升級與產出！
+            </p>
+            <div class="mode-spec-list spec-duo">
+              <span>雙人合租大宅</span>
+              <span>資源與建築共用</span>
+              <span>各自床鋪獨立產出</span>
+              <span>進階 AI 對手</span>
+            </div>
+            <div class="mode-card-cta cta-duo">
+              <span id="mode-duo-cta-text">進入雙人模式</span>
+              <span aria-hidden="true">→</span>
+            </div>
+          </div>
+        </button>
+      </div>
+    </main>
+  </section>
+
+  <!-- Screen 2B: Mode-Isolated Match Pool & Ready Room -->
+  <section id="screen-pool" class="screen pool-screen hidden">
+    <div class="lobby-bg-layer" aria-hidden="true"></div>
+
+    <header class="pool-header">
+      <button id="btn-pool-leave" class="btn btn-ghost btn-pool-exit" type="button">返回模式</button>
+      <div class="pool-title-group">
+        <div id="pool-mode-tag" class="section-tag">經典模式 · 線上匹配池</div>
+        <h2 id="pool-title" class="title-serif">匹配準備室</h2>
       </div>
       <div id="pool-badge" class="pool-badge">0 / 7</div>
     </header>
@@ -131,28 +259,33 @@
   </section>
 
   <!-- Screen 3: Bot Training Room -->
-  <section id="screen-training" class="screen hidden">
-    <div class="card card-training">
-      <div class="section-tag">單人訓練室</div>
+  <section id="screen-training" class="screen screen-center training-screen hidden">
+    <div class="lobby-bg-layer" aria-hidden="true"></div>
+
+    <div class="card card-training card-glass-hero">
+      <div id="training-mode-tag" class="section-tag">經典模式 · 單人訓練室</div>
       <h2 class="title-serif">選擇你的陣營</h2>
-      <p class="subtitle">完整 6 名躺平者對抗 1 名獵夢者，其餘席位由 AI 接管。</p>
+      <p id="training-subtitle" class="subtitle">完整 6 名躺平者對抗 1 名獵夢者，其餘席位由 AI 接管。</p>
 
       <div class="role-grid">
         <button id="role-pick-sleeper" class="role-card selected" type="button" data-role="sleeper">
-          <img src="/assets/sleeper.png?v=20261228-5" alt="躺平者" class="role-preview" />
+          <img src="/assets/sleeper.png?v=20261228-6" alt="躺平者" class="role-preview" />
           <div class="role-title">躺平者</div>
-          <div class="role-desc">開局尋找宿舍上床關門，靠床鋪與礦機累積金幣與電力，建造炮台、維修台與高科技設施擊殺獵夢者。</div>
+          <div id="role-desc-sleeper" class="role-desc">開局尋找宿舍上床關門，靠床鋪與礦機累積金幣與電力，建造炮台、維修台與高科技設施擊殺獵夢者。</div>
         </button>
 
         <button id="role-pick-hunter" class="role-card" type="button" data-role="hunter">
-          <img src="/assets/hunter.png?v=20261228-5" alt="獵夢者" class="role-preview" />
+          <img src="/assets/hunter.png?v=20261228-6" alt="獵夢者" class="role-preview" />
           <div class="role-title">獵夢者</div>
-          <div class="role-desc">30 秒解除禁錮後於邊緣出擊，攻擊房門與擊殺宿友累積經驗升級，施放狂暴與震懾摧毀所有防線。</div>
+          <div id="role-desc-hunter" class="role-desc">30 秒解除禁錮後於邊緣出擊，攻擊房門與擊殺宿友累積經驗升級，施放狂暴與震懾摧毀所有防線。</div>
         </button>
       </div>
 
       <div class="difficulty-row">
-        <span class="field-label">AI 強度</span>
+        <div>
+          <span class="field-label">AI 強度</span>
+          <div id="training-diff-note" class="diff-lock-note hidden">雙人模式固定分配進階難度 AI</div>
+        </div>
         <div class="segmented">
           <button type="button" class="seg-btn active" data-diff="normal">標準</button>
           <button type="button" class="seg-btn" data-diff="hard">進階</button>
@@ -160,7 +293,7 @@
       </div>
 
       <div class="training-actions">
-        <button id="btn-training-back" class="btn btn-ghost" type="button">返回大廳</button>
+        <button id="btn-training-back" class="btn btn-ghost" type="button">返回模式選擇</button>
         <button id="btn-training-start" class="btn btn-primary" type="button">開始訓練對局</button>
       </div>
     </div>
@@ -265,7 +398,7 @@
     <!-- Bottom-Right Circular Action Buttons (No Bottom Bar) -->
     <div id="fab-sleeper" class="fab-cluster hidden">
       <button id="act-repair-door" class="fab-btn fab-repair" type="button" title="緊急維修房門 (空白鍵)">
-        <img src="/assets/repair.png?v=20261228-5" alt="" class="fab-ico" />
+        <img src="/assets/repair.png?v=20261228-6" alt="" class="fab-ico" />
         <span class="fab-lbl">緊急維修</span>
         <span id="lbl-repair-cd" class="fab-sub">就緒</span>
       </button>
@@ -274,27 +407,27 @@
     <div id="fab-hunter-revive" class="fab-revive-stack hidden"></div>
     <div id="fab-hunter" class="fab-cluster fab-hunter-grid hidden">
       <button id="act-skill-frenzy" class="fab-btn fab-crimson" type="button" title="猛鬼狂暴 [Q]：大幅提升攻速與破門傷害">
-        <img src="/assets/drop_axe.png?v=20261228-5" alt="" class="fab-ico" />
+        <img src="/assets/drop_axe.png?v=20261228-6" alt="" class="fab-ico" />
         <span class="fab-lbl">狂暴</span>
         <span id="lbl-frenzy-cd" class="fab-sub">就緒</span>
       </button>
       <button id="act-skill-shock" class="fab-btn fab-crimson" type="button" title="猛鬼震懾 [E]：癱瘓周圍敵方炮台">
-        <img src="/assets/coil.png?v=20261228-5" alt="" class="fab-ico" />
+        <img src="/assets/coil.png?v=20261228-6" alt="" class="fab-ico" />
         <span class="fab-lbl">震懾</span>
         <span id="lbl-shock-cd" class="fab-sub">就緒</span>
       </button>
       <button id="act-skill-shadow" class="fab-btn fab-crimson" type="button" title="暗影突襲 [R]：移速 +42%、免疫控制與 25% 減傷">
-        <img src="/assets/drop_cloak.png?v=20261228-5" alt="" class="fab-ico" />
+        <img src="/assets/drop_cloak.png?v=20261228-6" alt="" class="fab-ico" />
         <span class="fab-lbl">暗影</span>
         <span id="lbl-shadow-cd" class="fab-sub">就緒</span>
       </button>
       <button id="act-skill-siphon" class="fab-btn fab-crimson" type="button" title="嗜血汲取 [F]：立即回血 16% 並附帶攻門吸血">
-        <img src="/assets/drop_vamp.png?v=20261228-5" alt="" class="fab-ico" />
+        <img src="/assets/drop_vamp.png?v=20261228-6" alt="" class="fab-ico" />
         <span class="fab-lbl">汲取</span>
         <span id="lbl-siphon-cd" class="fab-sub">就緒</span>
       </button>
       <button id="act-skill-clone" class="fab-btn fab-crimson" type="button" title="虛影分身 [G]：召喚 35% 血量 / 35% 攻擊 / 78% 移速虛影自動行動 20 秒">
-        <img src="/assets/hunter.png?v=20261228-5" alt="" class="fab-ico" />
+        <img src="/assets/hunter.png?v=20261228-6" alt="" class="fab-ico" />
         <span class="fab-lbl">分身</span>
         <span id="lbl-clone-cd" class="fab-sub">就緒</span>
       </button>
@@ -324,6 +457,6 @@
     </div>
   </section>
 
-  <script type="module" src="/js/app.js?v=20261228-5"></script>
+  <script type="module" src="/js/app.js?v=20261228-6"></script>
 </body>
 </html>
