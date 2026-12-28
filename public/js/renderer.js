@@ -7,9 +7,9 @@ import {
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   normalizeGameMode, getRoomDefsForMode, getRoomBedCoords,
   createMapGrid, isTileInRoom, getRoomInteriorTiles,
-} from './constants.js?v=20261228-12';
+} from './constants.js?v=20261228-13';
 
-const VER = '20261228-12';
+const VER = '20261228-13';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {

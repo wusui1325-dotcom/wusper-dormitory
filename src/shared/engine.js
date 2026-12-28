@@ -672,6 +672,8 @@ export class GameEngine {
 
   findPath(startTx, startTy, goalTx, goalTy, entityType, sleeperId = null) {
     if (startTx === goalTx && startTy === goalTy) return [];
+    if (startTx < 0 || startTx >= MAP_COLS || startTy < 0 || startTy >= MAP_ROWS) return [];
+    if (goalTx < 0 || goalTx >= MAP_COLS || goalTy < 0 || goalTy >= MAP_ROWS) return [];
     const visited = this._bfsVisited;
     const parent = this._bfsParent;
     const q = this._bfsQueue;
@@ -712,7 +714,9 @@ export class GameEngine {
     if (found === -1) return [];
     const path = [];
     let cur = found;
-    while (cur !== -1 && cur !== startIdx) {
+    let steps = 0;
+    const maxSteps = MAP_COLS * MAP_ROWS;
+    while (cur !== -1 && cur !== startIdx && steps++ < maxSteps) {
       path.push({ tx: cur % MAP_COLS, ty: (cur / MAP_COLS) | 0 });
       cur = parent[cur];
     }
@@ -1084,7 +1088,7 @@ export class GameEngine {
   }
 
   reviveMinion(minionId, h = this.hunter) {
-    if (!h.alive || h.locked) return { ok: false, reason: '目前無法執行復活' };
+    if (!h || !h.alive || h.locked) return { ok: false, reason: '目前無法執行復活' };
     const idx = this.minions.findIndex(m => m.id === minionId);
     if (idx === -1) return { ok: false, reason: '找不到該倀鬼' };
     const m = this.minions[idx];
@@ -1601,7 +1605,8 @@ export class GameEngine {
     const modeXpMult = this.gameMode === 'blitz_box' ? 2.0 : 1.0;
     const scaled = Math.round(amount * modeXpMult * (1 + Math.min(0.60, h.buffs.hourglass * 0.12)));
     h.xp += scaled;
-    while (h.xp >= h.xpNext) {
+    let lvUps = 0;
+    while (h.xpNext > 0 && h.xp >= h.xpNext && lvUps++ < 50) {
       h.xp -= h.xpNext;
       h.lv++;
       const stats = getHunterLevelSpec(h.lv);
@@ -2151,7 +2156,8 @@ export class GameEngine {
 
   grantMinionXp(m, amount) {
     m.xp += amount;
-    while (m.xp >= m.xpNext) {
+    let lvUps = 0;
+    while (m.xpNext > 0 && m.xp >= m.xpNext && lvUps++ < 50) {
       m.xp -= m.xpNext;
       m.lv += 1;
       const spec = getMinionLevelSpec(m.lv);
@@ -2170,7 +2176,7 @@ export class GameEngine {
     if (m.slowTimer > 0) m.slowTimer = Math.max(0, m.slowTimer - dt);
     m.aiThinkCd -= dt;
 
-    const maxLantern = Math.max(...this.hunters.map(h => h.buffs.soul_lantern || 0));
+    const maxLantern = Math.max(0, ...this.hunters.map(hu => hu.buffs.soul_lantern || 0));
     const lanternMult = 1 + maxLantern * 0.12;
     const slowMult = m.slowTimer > 0 ? 0.60 : 1.0;
     const effSpeed = Math.round(m.speed * lanternMult * slowMult);
@@ -2249,7 +2255,8 @@ export class GameEngine {
         }
         if (vulnerable && dist(m.x, m.y, s.x, s.y) <= 1.05 * TILE_SIZE) {
           this.grantMinionXp(m, MINION_XP_DOOR_BREAK);
-          this.killSleeper(s, h);
+          const creditHunter = this.hunters.find(hu => hu.alive) || this.hunter;
+          this.killSleeper(s, creditHunter);
           return true;
         }
       }
@@ -2715,7 +2722,7 @@ export class GameEngine {
         if (room && (room.doorBroken || !room.doorClosed)) vulnerable = true;
       }
       if (vulnerable && dist(h.x, h.y, s.x, s.y) <= 1.05 * TILE_SIZE) {
-        this.killSleeper(s);
+        this.killSleeper(s, h);
         if (this.phase === 'ended') return;
       }
     }
@@ -2817,6 +2824,7 @@ export class GameEngine {
   }
 
   killSleeper(s, killerHunter = this.hunter) {
+    if (!s || !s.alive) return;
     const kh = killerHunter || this.hunter;
     s.alive = false;
     s.state = 'dead';

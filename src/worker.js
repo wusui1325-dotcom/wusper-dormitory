@@ -597,14 +597,22 @@ export class GameRoomDO {
 
       const dt = Math.min(0.1, (now - this.lastTick) / 1000);
       this.lastTick = now;
-      this.engine.step(dt);
+      try {
+        this.engine.step(dt);
+      } catch (err) {
+        console.error('[GameRoomDO.step]', err);
+      }
 
       const isEnded = this.engine.phase === 'ended';
       // Broadcast at 20Hz (every 50ms) for normal clients, 10Hz for weak-net clients, always immediately on end
       if (isEnded || now - this.lastBroadcast >= 50) {
         this.lastBroadcast = now;
         this.broadcastSeq++;
-        this.broadcastState(isEnded);
+        try {
+          this.broadcastState(isEnded);
+        } catch (err) {
+          console.error('[GameRoomDO.broadcast]', err);
+        }
       }
 
       if (isEnded && !this.endStopTimer) {
@@ -719,7 +727,7 @@ export default {
       return new Response(JSON.stringify({
         ok: true,
         service: 'wusper-dormitory',
-        version: '20261228-12',
+        version: '20261228-13',
         modes: Object.keys(GAME_MODES),
       }), {
         headers: {
