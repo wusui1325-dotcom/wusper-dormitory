@@ -16,8 +16,11 @@ import {
   CHAOS_ROULETTE_INTERVAL, CHAOS_BOUNTY_INTERVAL, CHAOS_LURE_COST_GOLD, CHAOS_LURE_CD,
   CHAOS_SIPHON_COST_POWER, CHAOS_SIPHON_CD,
   TRAITOR_FEED_CD, TRAITOR_BLACKOUT_CD, TRAITOR_AWAKEN_TIME, TRAITOR_ACCUSE_CD,
+  INFECTION_DAWN_SECONDS, INFECTION_FLARE_COST_GOLD, INFECTION_FLARE_CD,
+  RAID_SUPPLY_COST_GOLD, RAID_SUPPLY_CD, RAID_HORN_COST_POWER, RAID_HORN_CD,
+  SWAP_INTERVAL, SWAP_ANCHOR_COST_GOLD, SWAP_ANCHOR_CD, SWAP_FORCE_COST_POWER, SWAP_FORCE_CD,
   createMapGrid, isDoorOutsideTile, isTileInRoom, getRoomInteriorTiles,
-} from './constants.js?v=20261228-11';
+} from './constants.js?v=20261228-12';
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
@@ -304,6 +307,15 @@ export class GameEngine {
         h.hp = lv3.maxHp;
         h.atk = lv3.atk;
         h.speed = lv3.speed;
+      } else if (this.gameMode === 'bounty_boss') {
+        h.name = '宿管泰坦·魔神';
+        h.lv = 6;
+        const lv6 = getHunterLevelSpec(6);
+        h.xpNext = lv6.xpNext * 3;
+        h.maxHp = Math.round(lv6.maxHp * 4.0);
+        h.hp = h.maxHp;
+        h.atk = Math.round(lv6.atk * 1.15);
+        h.speed = Math.round(lv6.speed * 0.94);
       }
       this.hunters.push(h);
     }
@@ -434,6 +446,34 @@ export class GameEngine {
         kind: 'blitz_box',
         econMult: this.modeConfig.econMult || 3.0,
         mysteryBoxCost: this.modeConfig.mysteryBoxCost ?? 50,
+      };
+    } else if (this.gameMode === 'infection') {
+      this.modeState = {
+        kind: 'infection',
+        dawnRemain: INFECTION_DAWN_SECONDS,
+        infectedCount: this.hunters.length,
+        surgeTimer: 0,
+        flareCdByPlayer: {},
+      };
+    } else if (this.gameMode === 'bounty_boss') {
+      this.modeState = {
+        kind: 'bounty_boss',
+        bossPhase: 1,
+        hornTimer: 0,
+        dmgByPlayer: {},
+        supplyCdByPlayer: {},
+        hornCdByPlayer: {},
+        aiCoopCd: 15,
+      };
+    } else if (this.gameMode === 'swap_curse') {
+      this.modeState = {
+        kind: 'swap_curse',
+        swapRemain: SWAP_INTERVAL,
+        swapCount: 0,
+        anchoredIds: {},
+        anchorCdByPlayer: {},
+        forceCdByPlayer: {},
+        aiSwapCd: 16,
       };
     }
   }
@@ -780,6 +820,11 @@ export class GameEngine {
     if (cmd.type === 'traitorAccuse') return this.castTraitorAccuse(s, cmd.targetId);
     if (cmd.type === 'chaosLure') return this.castChaosLure(s, cmd.targetRoomId);
     if (cmd.type === 'chaosSiphon') return this.castChaosSiphon(s, cmd.targetRoomId);
+    if (cmd.type === 'infectionFlare') return this.castInfectionFlare(s);
+    if (cmd.type === 'raidSupply') return this.castRaidSupply(s);
+    if (cmd.type === 'raidHorn') return this.castRaidHorn(s);
+    if (cmd.type === 'swapAnchor') return this.castSwapAnchor(s);
+    if (cmd.type === 'swapForce') return this.castSwapForce(s);
 
     if (s.state !== 'sleeping' || s.roomId === null) {
       return { ok: false, reason: '請先進入宿舍上床關門' };
@@ -1400,6 +1445,17 @@ export class GameEngine {
     const finalDmg = Math.max(1, Math.floor(dmg * (1 - reduction)));
     h.lastDamageTime = this.elapsed;
     h.hp = Math.max(0, h.hp - finalDmg);
+    if (this.modeState?.kind === 'bounty_boss' && ownerId) {
+      this.modeState.dmgByPlayer[ownerId] = (this.modeState.dmgByPlayer[ownerId] || 0) + finalDmg;
+      const hpRatio = h.hp / Math.max(1, h.maxHp);
+      if (this.modeState.bossPhase === 1 && hpRatio <= 0.66 && h.hp > 0) {
+        this.modeState.bossPhase = 2;
+        this.triggerTitanPhase(2, h);
+      } else if (this.modeState.bossPhase === 2 && hpRatio <= 0.33 && h.hp > 0) {
+        this.modeState.bossPhase = 3;
+        this.triggerTitanPhase(3, h);
+      }
+    }
     if (h.hp <= 0) {
       h.alive = false;
       const killer = this.getSleeper(ownerId);
@@ -1942,9 +1998,12 @@ export class GameEngine {
             const hasDreadHunter = this.hunters.some(h => h.alive && !h.locked && h.lv >= 9 && dist(bc.x, bc.y, h.x, h.y) <= 4.5 * TILE_SIZE);
             const dreadSlow = hasDreadHunter ? 0.80 : 1.0;
             const blackoutSlow = (this.modeState?.kind === 'traitor' && this.modeState.blackoutTimer > 0 && owner.id !== this.modeState.traitorId) ? 0.45 : 1.0;
-            b.fireCd = tSpec.rate / Math.max(0.25, speedMult * dreadSlow * blackoutSlow);
+            const raidHornSpd = (this.modeState?.kind === 'bounty_boss' && this.modeState.hornTimer > 0) ? 1.45 : 1.0;
+            const infSurgeSpd = (this.modeState?.kind === 'infection' && this.modeState.surgeTimer > 0) ? 1.25 : 1.0;
+            b.fireCd = tSpec.rate / Math.max(0.25, speedMult * dreadSlow * blackoutSlow * raidHornSpd * infSurgeSpd);
             const traitorExposedNerf = (this.modeState?.kind === 'traitor' && this.modeState.exposed && owner.id === this.modeState.traitorId) ? 0.5 : 1.0;
-            const effDmg = Math.max(1, Math.floor(tSpec.dmg * (owner.dmgMult ?? 1) * traitorExposedNerf));
+            const raidHornDmg = (this.modeState?.kind === 'bounty_boss' && this.modeState.hornTimer > 0) ? 1.25 : 1.0;
+            const effDmg = Math.max(1, Math.floor(tSpec.dmg * (owner.dmgMult ?? 1) * traitorExposedNerf * raidHornDmg));
             const shotCount = tSpec.shots || 1;
             for (let si = 0; si < shotCount; si++) {
               const tgt = targetsInRange[si % targetsInRange.length];
@@ -2785,15 +2844,71 @@ export class GameEngine {
       if (other.alive) this.addResources(other, condolence, 0);
     }
 
-    this.pendingMinions.push({
-      sleeperId: s.id,
-      baseName: s.name,
-      name: s.name,
-      isHuman: !s.isAI,
-      x: s.x,
-      y: s.y,
-      timer: s.isAI ? 3.0 : 1.2,
-    });
+    if (this.gameMode === 'infection' && this.modeState) {
+      // Zombie Infection: fallen sleeper transforms into a full Player/AI Infected Hunter!
+      const infLv = Math.max(2, (kh ? kh.lv : 2) - 1);
+      const spec = getHunterLevelSpec(infLv);
+      const spPos = this.findNearestWalkablePos(s.x, s.y, 'hunter');
+      this.hunters.push({
+        id: s.id,
+        name: `${s.name}·感染體`,
+        isAI: s.isAI,
+        aiDifficulty: 'hard',
+        spawnIdx: 0,
+        alive: true,
+        locked: false,
+        x: spPos.x,
+        y: spPos.y,
+        facing: s.facing || Math.PI / 2,
+        lv: infLv,
+        xp: 0,
+        xpNext: spec.xpNext,
+        hp: Math.round(spec.maxHp * 0.85),
+        maxHp: Math.round(spec.maxHp * 0.85),
+        atk: Math.round(spec.atk * 0.90),
+        speed: Math.round(spec.speed * 1.05),
+        buffs: {
+          axe: 0, amulet: 0, armor: 0, hourglass: 0, boots: 1,
+          vamp_fang: 0, iron_cloak: 0, corrode_claw: 0, soul_lantern: 0, blink_charm: 0, thunder_core: 0,
+        },
+        atkCd: 0, hitCount: 0, lastDamageTime: -99,
+        frenzyTimer: 3.0, frenzyCd: 0, shockCd: 0, shadowTimer: 0, shadowCd: 0,
+        siphonTimer: 0, siphonCd: 0, cloneCd: 0,
+        stunTimer: 0, rootTimer: 0, slowTimer: 0, noHealTimer: 0,
+        healing: false, healTickTimer: 0, kills: 0,
+        inputDx: 0, inputDy: 0, moveTarget: null,
+        aiMode: 'hunt', aiTargetRoomId: null, aiPath: [], aiThinkCd: 0.4,
+        aiDoorTimer: 0, aiDoorStartHp: 0, aiRoomCooldowns: {},
+      });
+      this.modeState.infectedCount = this.hunters.length;
+      this.modeState.surgeTimer = 10.0;
+      for (const surv of this.sleepers) {
+        if (surv.alive) {
+          this.addResources(surv, 120, 0);
+          if (surv.roomId !== null) {
+            const sr = this.getRoom(surv.roomId);
+            if (sr) sr.shieldTimer = Math.max(sr.shieldTimer, 4.5);
+          }
+        }
+      }
+      this.pushEvent('infectionTurn', {
+        sleeperId: s.id,
+        name: s.name,
+        infectedCount: this.hunters.length,
+        x: spPos.x,
+        y: spPos.y,
+      });
+    } else {
+      this.pendingMinions.push({
+        sleeperId: s.id,
+        baseName: s.name,
+        name: s.name,
+        isHuman: !s.isAI,
+        x: s.x,
+        y: s.y,
+        timer: s.isAI ? 3.0 : 1.2,
+      });
+    }
 
     this.pushEvent('sleeperKilled', {
       sleeperId: s.id,
@@ -3319,6 +3434,77 @@ export class GameEngine {
             }
           }
         }
+            }
+    } else if (ms.kind === 'infection') {
+      if (ms.surgeTimer > 0) ms.surgeTimer = Math.max(0, ms.surgeTimer - dt);
+      for (const pid of Object.keys(ms.flareCdByPlayer)) {
+        ms.flareCdByPlayer[pid] -= dt;
+        if (ms.flareCdByPlayer[pid] <= 0) delete ms.flareCdByPlayer[pid];
+      }
+      if (this.phase === 'hunt') {
+        ms.dawnRemain = Math.max(0, ms.dawnRemain - dt);
+        if (ms.dawnRemain <= 0) {
+          const living = this.sleepers.filter(x => x.alive);
+          if (living.length > 0) {
+            this.phase = 'ended';
+            this.winner = 'sleepers';
+            this.winReason = `🌅 黎明曙光降臨！${living.length} 名倖存者成功撐過 180 秒屍潮圍攻！`;
+            this.pushEvent('infectionDawnWin', { count: living.length });
+          }
+        }
+      }
+    } else if (ms.kind === 'bounty_boss') {
+      if (ms.hornTimer > 0) ms.hornTimer = Math.max(0, ms.hornTimer - dt);
+      for (const pid of Object.keys(ms.supplyCdByPlayer)) {
+        ms.supplyCdByPlayer[pid] -= dt;
+        if (ms.supplyCdByPlayer[pid] <= 0) delete ms.supplyCdByPlayer[pid];
+      }
+      for (const pid of Object.keys(ms.hornCdByPlayer)) {
+        ms.hornCdByPlayer[pid] -= dt;
+        if (ms.hornCdByPlayer[pid] <= 0) delete ms.hornCdByPlayer[pid];
+      }
+      if (this.phase === 'hunt') {
+        ms.aiCoopCd -= dt;
+        if (ms.aiCoopCd <= 0) {
+          ms.aiCoopCd = 10 + Math.random() * 6;
+          const aiSleepers = this.sleepers.filter(s => s.alive && s.isAI && s.state === 'sleeping');
+          if (aiSleepers.length > 0) {
+            const actor = aiSleepers[Math.floor(Math.random() * aiSleepers.length)];
+            if (actor.power >= RAID_HORN_COST_POWER + 15 && !ms.hornCdByPlayer[actor.id] && ms.hornTimer <= 0) {
+              this.castRaidHorn(actor);
+            } else if (actor.gold >= RAID_SUPPLY_COST_GOLD + 60 && !ms.supplyCdByPlayer[actor.id]) {
+              this.castRaidSupply(actor);
+            }
+          }
+        }
+      }
+    } else if (ms.kind === 'swap_curse') {
+      for (const pid of Object.keys(ms.anchorCdByPlayer)) {
+        ms.anchorCdByPlayer[pid] -= dt;
+        if (ms.anchorCdByPlayer[pid] <= 0) delete ms.anchorCdByPlayer[pid];
+      }
+      for (const pid of Object.keys(ms.forceCdByPlayer)) {
+        ms.forceCdByPlayer[pid] -= dt;
+        if (ms.forceCdByPlayer[pid] <= 0) delete ms.forceCdByPlayer[pid];
+      }
+      if (this.phase === 'hunt') {
+        ms.swapRemain -= dt;
+        if (ms.swapRemain <= 0) {
+          ms.swapRemain = SWAP_INTERVAL;
+          this.performSoulSwap();
+        }
+        ms.aiSwapCd -= dt;
+        if (ms.aiSwapCd <= 0) {
+          ms.aiSwapCd = 11 + Math.random() * 6;
+          const aiSleepers = this.sleepers.filter(s => s.alive && s.isAI && s.state === 'sleeping');
+          for (const actor of aiSleepers) {
+            const r = actor.roomId !== null ? this.getRoom(actor.roomId) : null;
+            if (r && r.doorHp / Math.max(1, r.doorMaxHp) < 0.45 && actor.power >= SWAP_FORCE_COST_POWER && !ms.forceCdByPlayer[actor.id]) {
+              this.castSwapForce(actor);
+              break;
+            }
+          }
+        }
       }
     }
   }
@@ -3613,6 +3799,220 @@ export class GameEngine {
     return { ok: true };
   }
 
+
+  castInfectionFlare(s) {
+    if (!this.modeState || this.modeState.kind !== 'infection') return { ok: false, reason: '非屍潮感染模式' };
+    if (this.phase !== 'hunt') return { ok: false, reason: '屍潮尚未開始' };
+    if ((this.modeState.flareCdByPlayer[s.id] || 0) > 0) {
+      return { ok: false, reason: `聖光淨化冷卻中（${Math.ceil(this.modeState.flareCdByPlayer[s.id])}s）` };
+    }
+    if (!this.spendResources(s, INFECTION_FLARE_COST_GOLD, 0)) {
+      return { ok: false, reason: `需要 ${INFECTION_FLARE_COST_GOLD} 金幣發射聖光淨化彈` };
+    }
+    this.modeState.flareCdByPlayer[s.id] = INFECTION_FLARE_CD;
+    const room = s.roomId !== null ? this.getRoom(s.roomId) : null;
+    const origin = room ? tileCenter(room.door[0], room.door[1]) : { x: s.x, y: s.y };
+    let hitCount = 0;
+    for (const h of this.getLivingHunters()) {
+      if (dist(origin.x, origin.y, h.x, h.y) <= 7.5 * TILE_SIZE) {
+        hitCount++;
+        h.slowTimer = Math.max(h.slowTimer, 3.5);
+        h.rootTimer = Math.max(h.rootTimer, 1.5);
+        const dmg = Math.max(40, Math.floor(h.maxHp * 0.08));
+        this.damageHunter(dmg, s.id, 'flare', h);
+      }
+    }
+    this.pushEvent('infectionFlare', {
+      casterName: s.name,
+      hitCount,
+      x: origin.x,
+      y: origin.y,
+    });
+    return { ok: true };
+  }
+
+  triggerTitanPhase(phaseNum, h) {
+    if (phaseNum === 2) {
+      // Stun nearby turrets 3s + summon 2 Elite Phantoms
+      for (const room of this.rooms) {
+        for (const b of Object.values(room.buildings)) {
+          if (b.type === 'turret') {
+            const c = tileCenter(b.tx, b.ty);
+            if (dist(h.x, h.y, c.x, c.y) <= 7.5 * TILE_SIZE) b.stunTimer = Math.max(b.stunTimer, 3.0);
+          }
+        }
+      }
+      for (let i = 0; i < 2; i++) {
+        const maxHp = Math.max(120, Math.round(h.maxHp * 0.08));
+        this.clones.push({
+          id: `clone_${this.nextCloneId++}`,
+          name: '泰坦護衛虛影',
+          lv: h.lv, x: h.x + (i === 0 ? -24 : 24), y: h.y, facing: 0,
+          hp: maxHp, maxHp, atk: Math.max(18, Math.round(h.atk * 0.35)),
+          speed: Math.max(110, Math.round(h.speed * 0.9)),
+          ttl: 18, maxTtl: 18, atkCd: 0, aiTargetRoomId: null, aiPath: [], aiThinkCd: 0,
+          combatLog: new Map(),
+        });
+      }
+      this.pushEvent('titanPhase', { phase: 2, msg: '🔥 宿管泰坦進入【第二階段】：暗黑震盪波癱瘓周圍炮台並召喚 2 隻護衛虛影！' });
+    } else if (phaseNum === 3) {
+      h.frenzyTimer = Math.max(h.frenzyTimer, 12.0);
+      h.atk = Math.round(h.atk * 1.20);
+      this.pushEvent('titanPhase', { phase: 3, msg: '💀 宿管泰坦進入【最終狂化階段】：攻擊力 +20% 並觸發 12 秒末日狂暴！' });
+    }
+  }
+
+  castRaidSupply(s) {
+    if (!this.modeState || this.modeState.kind !== 'bounty_boss') return { ok: false, reason: '非巨獸討伐戰模式' };
+    if ((this.modeState.supplyCdByPlayer[s.id] || 0) > 0) {
+      return { ok: false, reason: `支援空投冷卻中（${Math.ceil(this.modeState.supplyCdByPlayer[s.id])}s）` };
+    }
+    if (!this.spendResources(s, RAID_SUPPLY_COST_GOLD, 0)) {
+      return { ok: false, reason: `需要 ${RAID_SUPPLY_COST_GOLD} 金幣發射支援空投` };
+    }
+    this.modeState.supplyCdByPlayer[s.id] = RAID_SUPPLY_CD;
+    // Find living sleeping teammate with lowest door HP ratio (fallback to self)
+    const candidates = this.sleepers.filter(x => x.alive && x.roomId !== null && x.id !== s.id);
+    let target = s;
+    let lowestRatio = 2.0;
+    for (const c of candidates) {
+      const r = this.getRoom(c.roomId);
+      if (!r || r.doorBroken) continue;
+      const ratio = r.doorHp / Math.max(1, r.doorMaxHp);
+      if (ratio < lowestRatio) { lowestRatio = ratio; target = c; }
+    }
+    this.addResources(target, 80, 0);
+    const tRoom = target.roomId !== null ? this.getRoom(target.roomId) : null;
+    if (tRoom && !tRoom.doorBroken) {
+      tRoom.doorHp = Math.min(tRoom.doorMaxHp, tRoom.doorHp + Math.ceil(tRoom.doorMaxHp * 0.28));
+    }
+    this.pushEvent('raidSupply', {
+      casterName: s.name,
+      targetName: target.name,
+      roomName: tRoom ? tRoom.name : '',
+    });
+    return { ok: true };
+  }
+
+  castRaidHorn(s) {
+    if (!this.modeState || this.modeState.kind !== 'bounty_boss') return { ok: false, reason: '非巨獸討伐戰模式' };
+    if ((this.modeState.hornCdByPlayer[s.id] || 0) > 0) {
+      return { ok: false, reason: `集火號角冷卻中（${Math.ceil(this.modeState.hornCdByPlayer[s.id])}s）` };
+    }
+    if (!this.spendResources(s, 0, RAID_HORN_COST_POWER)) {
+      return { ok: false, reason: `需要 ${RAID_HORN_COST_POWER} 電力吹響集火號角` };
+    }
+    this.modeState.hornCdByPlayer[s.id] = RAID_HORN_CD;
+    this.modeState.hornTimer = Math.max(this.modeState.hornTimer, 7.0);
+    this.pushEvent('raidHorn', { casterName: s.name });
+    return { ok: true };
+  }
+
+  swapTwoSleepersRooms(a, b) {
+    if (!a || !b || a.id === b.id || a.roomId === null || b.roomId === null) return false;
+    const ra = this.getRoom(a.roomId);
+    const rb = this.getRoom(b.roomId);
+    if (!ra || !rb) return false;
+    const bedA = this.getSleeperBed(ra, a.id) || ra.beds[0];
+    const bedB = this.getSleeperBed(rb, b.id) || rb.beds[0];
+    if (!bedA || !bedB) return false;
+
+    // Swap bed ownership & coordinates
+    bedA.ownerId = b.id;
+    bedB.ownerId = a.id;
+    a.roomId = rb.id;
+    a.bedIdx = bedB.idx;
+    const posB = tileCenter(bedB.tx, bedB.ty);
+    a.x = posB.x; a.y = posB.y;
+
+    b.roomId = ra.id;
+    b.bedIdx = bedA.idx;
+    const posA = tileCenter(bedA.tx, bedA.ty);
+    b.x = posA.x; b.y = posA.y;
+
+    this.syncRoomMeta(ra);
+    this.syncRoomMeta(rb);
+    return true;
+  }
+
+  performSoulSwap() {
+    if (!this.modeState || this.modeState.kind !== 'swap_curse') return;
+    const eligible = this.sleepers.filter(s =>
+      s.alive && s.state === 'sleeping' && s.roomId !== null && !this.modeState.anchoredIds[s.id]
+    );
+    this.modeState.anchoredIds = {};
+    if (eligible.length < 2) return;
+
+    // Shuffle and perform cyclic shift so EVERY eligible sleeper guaranteed changes room!
+    const shuffled = [...eligible].sort(() => Math.random() - 0.5);
+    const roomSnapshots = shuffled.map(s => ({
+      roomId: s.roomId,
+      bedIdx: s.bedIdx,
+    }));
+    for (let i = 0; i < shuffled.length; i++) {
+      const sleeper = shuffled[i];
+      const nextSlot = roomSnapshots[(i + 1) % shuffled.length];
+      const targetRoom = this.getRoom(nextSlot.roomId);
+      if (!targetRoom) continue;
+      const bed = targetRoom.beds[nextSlot.bedIdx || 0] || targetRoom.beds[0];
+      bed.ownerId = sleeper.id;
+      sleeper.roomId = targetRoom.id;
+      sleeper.bedIdx = bed.idx;
+      const pos = tileCenter(bed.tx, bed.ty);
+      sleeper.x = pos.x;
+      sleeper.y = pos.y;
+    }
+    for (const snap of roomSnapshots) {
+      const r = this.getRoom(snap.roomId);
+      if (r) this.syncRoomMeta(r);
+    }
+    this.modeState.swapCount++;
+    this.pushEvent('soulSwap', {
+      count: shuffled.length,
+      swapNum: this.modeState.swapCount,
+    });
+  }
+
+  castSwapAnchor(s) {
+    if (!this.modeState || this.modeState.kind !== 'swap_curse') return { ok: false, reason: '非靈魂互換模式' };
+    if (this.modeState.anchoredIds[s.id]) return { ok: false, reason: '已處於靈魂錨定狀態' };
+    if ((this.modeState.anchorCdByPlayer[s.id] || 0) > 0) {
+      return { ok: false, reason: `靈魂錨定冷卻中（${Math.ceil(this.modeState.anchorCdByPlayer[s.id])}s）` };
+    }
+    if (!this.spendResources(s, SWAP_ANCHOR_COST_GOLD, 0)) {
+      return { ok: false, reason: `需要 ${SWAP_ANCHOR_COST_GOLD} 金幣啟動靈魂錨定` };
+    }
+    this.modeState.anchorCdByPlayer[s.id] = SWAP_ANCHOR_CD;
+    this.modeState.anchoredIds[s.id] = true;
+    this.pushEvent('swapAnchor', { name: s.name });
+    return { ok: true };
+  }
+
+  castSwapForce(s) {
+    if (!this.modeState || this.modeState.kind !== 'swap_curse') return { ok: false, reason: '非靈魂互換模式' };
+    if (s.state !== 'sleeping' || s.roomId === null) return { ok: false, reason: '需在宿舍床上才能強制換位' };
+    if ((this.modeState.forceCdByPlayer[s.id] || 0) > 0) {
+      return { ok: false, reason: `強制換位冷卻中（${Math.ceil(this.modeState.forceCdByPlayer[s.id])}s）` };
+    }
+    const rivals = this.sleepers.filter(x =>
+      x.alive && x.id !== s.id && x.state === 'sleeping' && x.roomId !== null && !this.modeState.anchoredIds[x.id]
+    );
+    if (rivals.length === 0) return { ok: false, reason: '目前無可互換的未錨定對手' };
+    if (!this.spendResources(s, 0, SWAP_FORCE_COST_POWER)) {
+      return { ok: false, reason: `需要 ${SWAP_FORCE_COST_POWER} 電力發動強制換位` };
+    }
+    this.modeState.forceCdByPlayer[s.id] = SWAP_FORCE_CD;
+    // Pick rival with strongest door
+    rivals.sort((a, b) => {
+      const ra = this.getRoom(a.roomId), rb = this.getRoom(b.roomId);
+      return ((rb?.doorLv || 0) * 1000 + (rb?.doorHp || 0)) - ((ra?.doorLv || 0) * 1000 + (ra?.doorHp || 0));
+    });
+    const target = rivals[0];
+    this.swapTwoSleepersRooms(s, target);
+    this.pushEvent('swapForce', { casterName: s.name, targetName: target.name });
+    return { ok: true };
+  }
+
   serializeModeState(viewerId = null) {
     if (!this.modeState) return null;
     const ms = this.modeState;
@@ -3658,6 +4058,39 @@ export class GameEngine {
         kind: 'blitz_box',
         econMult: ms.econMult,
         mysteryBoxCost: ms.mysteryBoxCost,
+      };
+    }
+    if (ms.kind === 'infection') {
+      return {
+        kind: 'infection',
+        dawnRemain: Math.ceil(ms.dawnRemain),
+        infectedCount: this.hunters.filter(h => h.alive).length,
+        surgeTimer: Math.round(ms.surgeTimer * 10) / 10,
+        myFlareCd: viewerId ? Math.round((ms.flareCdByPlayer[viewerId] || 0) * 10) / 10 : 0,
+      };
+    }
+    if (ms.kind === 'bounty_boss') {
+      const topDps = Object.entries(ms.dmgByPlayer)
+        .map(([id, dmg]) => ({ id, name: this.getSleeper(id)?.name || '宿友', dmg: Math.floor(dmg) }))
+        .sort((a, b) => b.dmg - a.dmg)
+        .slice(0, 3);
+      return {
+        kind: 'bounty_boss',
+        bossPhase: ms.bossPhase,
+        hornTimer: Math.round(ms.hornTimer * 10) / 10,
+        topDps,
+        mySupplyCd: viewerId ? Math.round((ms.supplyCdByPlayer[viewerId] || 0) * 10) / 10 : 0,
+        myHornCd: viewerId ? Math.round((ms.hornCdByPlayer[viewerId] || 0) * 10) / 10 : 0,
+      };
+    }
+    if (ms.kind === 'swap_curse') {
+      return {
+        kind: 'swap_curse',
+        swapRemain: Math.max(0, Math.ceil(ms.swapRemain)),
+        swapCount: ms.swapCount,
+        isMeAnchored: !!(viewerId && ms.anchoredIds[viewerId]),
+        myAnchorCd: viewerId ? Math.round((ms.anchorCdByPlayer[viewerId] || 0) * 10) / 10 : 0,
+        myForceCd: viewerId ? Math.round((ms.forceCdByPlayer[viewerId] || 0) * 10) / 10 : 0,
       };
     }
     return null;

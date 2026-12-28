@@ -7,9 +7,9 @@ import {
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   normalizeGameMode, getRoomDefsForMode, getRoomBedCoords,
   createMapGrid, isTileInRoom, getRoomInteriorTiles,
-} from './constants.js?v=20261228-11';
+} from './constants.js?v=20261228-12';
 
-const VER = '20261228-11';
+const VER = '20261228-12';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
@@ -332,7 +332,8 @@ export class GameRenderer {
     if (dx * dx + dy * dy > 0.25) {
       cur.angle = Math.atan2(dy, dx);
     }
-    const alpha = 1 - Math.exp(-28 * dt);
+    const smoothK = this.isWeakNet ? 13 : 20;
+    const alpha = 1 - Math.exp(-smoothK * dt);
     cur.x += dx * alpha;
     cur.y += dy * alpha;
     return cur;
@@ -340,7 +341,6 @@ export class GameRenderer {
 
   addFloater(x, y, text, color = '#e6e1d6') {
     if (this.floaters.length >= 40) this.floaters.shift();
-    if (this.floaters.length >= 42) this.floaters.shift();
     this.floaters.push({ x, y, text, color, life: 1.15, maxLife: 1.15 });
   }
 
@@ -999,6 +999,26 @@ export class GameRenderer {
     }
 
     // 10. Top-Right Minimap
+    if (state.modeState?.kind === 'swap_curse' && state.phase === 'hunt' && state.modeState.swapRemain <= 5) {
+      const pulse = 0.14 + 0.08 * Math.sin(state.elapsed * 10);
+      ctx.save();
+      ctx.strokeStyle = `rgba(167, 139, 250, ${(pulse + 0.35).toFixed(2)})`;
+      ctx.lineWidth = 8;
+      ctx.strokeRect(4, 4, vw - 8, vh - 8);
+      ctx.restore();
+    } else if (state.modeState?.kind === 'bounty_boss' && state.modeState.hornTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, vw - 6, vh - 6);
+      ctx.restore();
+    } else if (state.modeState?.kind === 'infection' && state.modeState.surgeTimer > 0) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(52, 211, 153, 0.38)';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, vw - 6, vh - 6);
+      ctx.restore();
+    }
     if (state.modeState?.kind === 'traitor' && state.modeState.blackoutTimer > 0) {
       const pulse = 0.22 + 0.08 * Math.sin(state.elapsed * 8);
       ctx.save();
@@ -1525,8 +1545,9 @@ export class GameRenderer {
 
     ctx.save();
     if (Math.cos(h.facing || 0) < -0.1) ctx.scale(-1, 1);
-    const scale = 1 + (h.lv - 1) * 0.032;
-    const size = Math.min(78, 56 * scale);
+    const isTitan = h.name && h.name.includes('泰坦');
+    const scale = (1 + (h.lv - 1) * 0.032) * (isTitan ? 1.38 : 1.0);
+    const size = Math.min(isTitan ? 108 : 78, 56 * scale);
     if (img) {
       ctx.drawImage(img, -size / 2, -size / 2, size, size);
     } else {

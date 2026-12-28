@@ -3284,3 +3284,42 @@ input[type="text"]:focus {
   }
   .hud-mode-bar .mode-act-btn { font-size: 11px; padding: 4px 8px; }
 }
+
+
+/* === v20261228-12: 3 Additional Modes (9-Mode 3x3 Grid) & Polish === */
+.mode-mini-pill.is-infection { background: rgba(16, 185, 129, 0.22); border-color: rgba(52, 211, 153, 0.5); color: #a7f3d0; }
+.mode-mini-pill.is-boss { background: rgba(234, 88, 12, 0.24); border-color: rgba(251, 146, 60, 0.55); color: #fed7aa; }
+.mode-mini-pill.is-swap { background: rgba(6, 182, 212, 0.22); border-color: rgba(103, 232, 249, 0.5); color: #cffafe; }
+
+.mode-card-infection { border-color: rgba(52, 211, 153, 0.36); }
+.mode-card-infection:hover { border-color: rgba(110, 231, 183, 0.88); box-shadow: 0 12px 32px rgba(16, 185, 129, 0.26); }
+.badge-infection, .pill-infection { background: rgba(4, 120, 87, 0.9) !important; color: #d1fae5 !important; }
+.cta-infection { color: #6ee7b7 !important; }
+
+.mode-card-boss { border-color: rgba(251, 146, 60, 0.38); }
+.mode-card-boss:hover { border-color: rgba(253, 186, 116, 0.9); box-shadow: 0 12px 32px rgba(194, 65, 12, 0.3); }
+.badge-boss, .pill-boss { background: rgba(194, 65, 12, 0.92) !important; color: #ffedd5 !important; }
+.cta-boss { color: #fdba74 !important; }
+
+.mode-card-swap { border-color: rgba(103, 232, 249, 0.36); }
+.mode-card-swap:hover { border-color: rgba(165, 243, 252, 0.9); box-shadow: 0 12px 32px rgba(8, 145, 178, 0.28); }
+.badge-swap, .pill-swap { background: rgba(14, 116, 144, 0.92) !important; color: #cffafe !important; }
+.cta-swap { color: #67e8f9 !important; }
+
+.hud-mode-bar .mode-act-btn.btn-emerald {
+  background: rgba(6, 95, 70, 0.9);
+  border-color: rgba(52, 211, 153, 0.65);
+}
+.hud-mode-bar .mode-act-btn.btn-cyan {
+  background: rgba(14, 116, 144, 0.9);
+  border-color: rgba(103, 232, 249, 0.65);
+}
+.hud-mode-bar .dps-mini {
+  font-size: 11px;
+  color: #fde68a;
+  background: rgba(120, 53, 15, 0.45);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  padding: 2px 8px;
+  border-radius: 7px;
+  white-space: nowrap;
+}

@@ -3,10 +3,10 @@ import {
   BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, TURRET_BRANCHES, TURRET_BRANCH_UNLOCK_LV, getTurretEffectiveStats, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
   GADGET_DEFS, MYSTERY_BOX_COST, HUNTER_PASSIVES,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterTitle,
-} from './constants.js?v=20261228-11';
-import { GameEngine } from './engine.js?v=20261228-11';
-import { GameRenderer } from './renderer.js?v=20261228-11';
-import { sound } from './audio.js?v=20261228-11';
+} from './constants.js?v=20261228-12';
+import { GameEngine } from './engine.js?v=20261228-12';
+import { GameRenderer } from './renderer.js?v=20261228-12';
+import { sound } from './audio.js?v=20261228-12';
 
 const $ = (id) => document.getElementById(id);
 
@@ -161,12 +161,18 @@ function openModeSelect(flow) {
   if ($('mode-traitor-slot-tag')) $('mode-traitor-slot-tag').textContent = isOnline ? '2–7 人獨立池' : '內鬼 / 宿友可選';
   if ($('mode-chaos-slot-tag')) $('mode-chaos-slot-tag').textContent = isOnline ? '2–7 人大逃殺' : '全員互坑吃雞';
   if ($('mode-blitz-slot-tag')) $('mode-blitz-slot-tag').textContent = isOnline ? '2–6 人爽局池' : '3×經濟極速局';
+  if ($('mode-infection-slot-tag')) $('mode-infection-slot-tag').textContent = isOnline ? '2–6 人屍潮池' : '陣營反轉訓練';
+  if ($('mode-boss-slot-tag')) $('mode-boss-slot-tag').textContent = isOnline ? '2–6 人共鬥池' : '世界 Boss 討伐';
+  if ($('mode-swap-slot-tag')) $('mode-swap-slot-tag').textContent = isOnline ? '2–7 人爆笑池' : '35 秒靈魂換房';
   $('mode-classic-cta-text').textContent = isOnline ? '進入經典匹配準備室' : '進入經典訓練選角';
   $('mode-duo-cta-text').textContent = isOnline ? '進入雙人匹配準備室' : '進入雙人訓練選角';
   $('mode-duo-hunter-cta-text').textContent = isOnline ? '進入雙獵夢者準備室' : '進入雙獵夢者訓練';
   if ($('mode-traitor-cta-text')) $('mode-traitor-cta-text').textContent = isOnline ? '進入血月內鬼準備室' : '進入血月內鬼訓練';
   if ($('mode-chaos-cta-text')) $('mode-chaos-cta-text').textContent = isOnline ? '進入大亂鬥準備室' : '進入大亂鬥訓練';
   if ($('mode-blitz-cta-text')) $('mode-blitz-cta-text').textContent = isOnline ? '進入魔盒狂歡準備室' : '進入魔盒狂歡訓練';
+  if ($('mode-infection-cta-text')) $('mode-infection-cta-text').textContent = isOnline ? '進入屍潮感染準備室' : '進入屍潮感染訓練';
+  if ($('mode-boss-cta-text')) $('mode-boss-cta-text').textContent = isOnline ? '進入巨獸討伐準備室' : '進入巨獸討伐訓練';
+  if ($('mode-swap-cta-text')) $('mode-swap-cta-text').textContent = isOnline ? '進入靈魂互換準備室' : '進入靈魂互換訓練';
   showScreen('mode');
   if (isOnline) {
     fetch('/api/modes-status').then(r => r.ok ? r.json() : null).then(data => {
@@ -178,12 +184,18 @@ function openModeSelect(flow) {
         traitor: ['mode-traitor-slot-tag', '7 人池'],
         chaos_royale: ['mode-chaos-slot-tag', '7 人池'],
         blitz_box: ['mode-blitz-slot-tag', '6 人池'],
+        infection: ['mode-infection-slot-tag', '6 人池'],
+        bounty_boss: ['mode-boss-slot-tag', '6 人池'],
+        swap_curse: ['mode-swap-slot-tag', '7 人池'],
       };
+      let totalOnline = 0;
       for (const [m, [elId, label]] of Object.entries(mapIds)) {
+        totalOnline += (data.counts[m] || 0);
         const el = $(elId);
         const cnt = data.counts[m] || 0;
         if (el && cnt > 0) el.textContent = `${label} · ${cnt} 人在線`;
       }
+      if (totalOnline > 0 && $('mode-flow-pill')) $('mode-flow-pill').textContent = `線上匹配 · ${totalOnline} 人等待中`;
     }).catch(() => {});
   }
 }
@@ -277,6 +289,9 @@ function enterMatchPool(gameMode = selectedGameMode) {
     traitor: '血月內鬼準備室',
     chaos_royale: '宿管大亂鬥準備室',
     blitz_box: '魔盒極速狂歡準備室',
+    infection: '屍潮感染準備室',
+    bounty_boss: '巨獸討伐準備室',
+    swap_curse: '靈魂互換準備室',
   };
   $('pool-title').textContent = poolTitles[selectedGameMode] || '匹配準備室';
   $('btn-pool-vote-hunter').classList.toggle('hidden', !poolAllowHunterVote);
@@ -469,9 +484,12 @@ function openTrainingRoom(gameMode = selectedGameMode) {
   const isTraitor = selectedGameMode === 'traitor';
   const isChaos = selectedGameMode === 'chaos_royale';
   const isBlitz = selectedGameMode === 'blitz_box';
+  const isInfection = selectedGameMode === 'infection';
+  const isBoss = selectedGameMode === 'bounty_boss';
+  const isSwap = selectedGameMode === 'swap_curse';
   $('training-title').textContent = isTraitor
     ? '選擇你的身分（宿友 / 血月內鬼）'
-    : (isChaos ? '宿管大亂鬥 · 全員互坑' : (allowHunter ? '選擇你的陣營' : '雙人合租訓練'));
+    : (isChaos ? '宿管大亂鬥 · 全員互坑' : (isBoss ? '巨獸討伐戰 · 全員共鬥' : (allowHunter ? '選擇你的陣營' : '雙人合租訓練')));
   $('training-subtitle').textContent = isDuo
     ? '開局直接位於 C1 雙人合租大宅床上，與進階 AI 室友聯手守房。'
     : (isDuoHunter
@@ -482,7 +500,7 @@ function openTrainingRoom(gameMode = selectedGameMode) {
           ? '全員互坑大逃殺！沒有隊友，善用引鬼符與偷電賊撐到最後成為唯一贏家！'
           : (isBlitz
             ? '15 秒閃電開戰、3 倍經濟狂飆、上床即送免費神秘魔盒，獵夢者 Lv.3 起步！'
-            : '完整 6 名躺平者對抗 1 名獵夢者，其餘席位由 AI 接管。'))));
+            : (isInfection ? '開局 1 名零號感染者對抗 5 名倖存者，陣亡即轉化為感染體獵夢者，撐過 180 秒黎明即勝！' : (isBoss ? '聯手討伐 Lv.6、4 倍血量宿管泰坦魔神！善用支援空投與集火號角衝擊傷害榜！' : (isSwap ? '每 35 秒所有在床宿友強制互換房間與防線！用靈魂錨定或強制換位玩出極限心理戰！' : '完整 6 名躺平者對抗 1 名獵夢者，其餘席位由 AI 接管。')))))));
   $('role-desc-sleeper').textContent = isDuo
     ? '開局直接就位於 C1 雙人合租大宅床上！與自動進階難度 AI 室友共用金幣、電力與防禦建築，各自床鋪獨立升級與產出。'
     : (isDuoHunter
@@ -708,6 +726,7 @@ function connectRoomSocket(roomId, isReconnect = false) {
         const nextWeak = netRttMs > 260;
         if (nextWeak !== isWeakNet) {
           isWeakNet = nextWeak;
+          renderer.isWeakNet = isWeakNet;
           if (ws.readyState === 1 && lastReportedWeakNet !== isWeakNet) {
             lastReportedWeakNet = isWeakNet;
             ws.send(JSON.stringify({ type: 'netMode', weak: isWeakNet }));
@@ -1073,6 +1092,45 @@ function processEvents(events) {
         const pan = Math.max(-0.75, Math.min(0.75, (px - renderer.cam.x) / 480));
         sound.playDoorHit(pan);
       }
+    } else if (ev.type === 'infectionTurn') {
+      sound.playHuntStart();
+      pushFeed(`☣️ ${ev.name} 被感染轉化為獵夢者！（當前屍潮 ${ev.infectedCount} 隻 · 倖存者獲得絕境護盾與 120 金）`, true);
+      showToast(`☣️ ${ev.name} 加入感染屍潮！`);
+      if (ev.sleeperId === playerId) {
+        myRole = 'hunter';
+        updateRoleBadge();
+        centerCameraOnMe();
+      }
+    } else if (ev.type === 'infectionFlare') {
+      sound.playBedClaim();
+      pushFeed(`✨ ${ev.casterName} 發射聖光淨化彈，淨化擊中 ${ev.hitCount} 名感染體！`);
+    } else if (ev.type === 'infectionDawnWin') {
+      pushFeed(`🌅 黎明降臨！${ev.count} 名倖存者成功撐過屍潮圍攻！`, true);
+    } else if (ev.type === 'titanPhase') {
+      sound.playHuntStart();
+      pushFeed(ev.msg || '🔥 宿管泰坦進入狂化階段！', true);
+      showToast(ev.msg || 'Boss 階段轉換！');
+    } else if (ev.type === 'raidSupply') {
+      sound.playBedClaim();
+      pushFeed(`📦 ${ev.casterName} 向 ${ev.targetName}（${ev.roomName}）發射支援空投：+80 金與 28% 門血修復！`);
+    } else if (ev.type === 'raidHorn') {
+      sound.playHuntStart();
+      pushFeed(`📯 ${ev.casterName} 吹響集火號角！全隊炮台攻速 +45%、傷害 +25%（7 秒）！`, true);
+      showToast('📯 集火號角啟動！全隊火力狂飆！');
+    } else if (ev.type === 'soulSwap') {
+      sound.playHuntStart();
+      pushFeed(`🔮 第 ${ev.swapNum} 次靈魂互換完成！${ev.count} 位宿友已隨機互換宿舍防線！`, true);
+      showToast('🔮 靈魂互換！你已傳送到新宿舍！');
+      closeTileModal();
+      centerCameraOnMe();
+    } else if (ev.type === 'swapAnchor') {
+      pushFeed(`⚓ ${ev.name} 啟動靈魂錨定，免疫下一次換房！`);
+    } else if (ev.type === 'swapForce') {
+      sound.playHuntStart();
+      pushFeed(`⚡ ${ev.casterName} 發動強制換位，與 ${ev.targetName} 瞬間交換宿舍！`, true);
+      showToast(`⚡ ${ev.casterName} 與 ${ev.targetName} 強制換位！`);
+      closeTileModal();
+      centerCameraOnMe();
     } else if (ev.type === 'blitzFreeBox') {
       pushFeed(`🎲 ${ev.name} 上床獲贈免費神秘魔盒！`);
     } else if (ev.type === 'traitorSabotage') {
@@ -1383,9 +1441,44 @@ function updateModeHud(state) {
     lastModeBarSig = sig;
     bar.innerHTML = `
       <span class="mode-pill-tag">⚡ 3×極速經濟 · 魔盒 ${ms.mysteryBoxCost || 50}金</span>
-      ${hasBox && myRole !== 'hunter' ? `<button type="button" class="mode-act-btn btn-gold" id="mbtn-b-roll" ${boxCd > 0 ? 'disabled' : ''}>🎲 快捷抽魔盒${boxCd > 0 ? ` (${boxCd}s)` : ''}</button>` : ''}
+      ${hasBox && myRole !== 'hunter' ? `<button type="button" class="mode-act-btn btn-gold" id="mbtn-b-roll" data-hk="1" ${boxCd > 0 ? 'disabled' : ''}>[1] 🎲 快捷抽魔盒${boxCd > 0 ? ` (${boxCd}s)` : ''}</button>` : ''}
     `;
     $('mbtn-b-roll')?.addEventListener('click', () => { sound.playUiClick(); sendCmd({ type: 'rollMysteryBox' }); });
+  } else if (ms.kind === 'infection') {
+    const sig = `I:${ms.dawnRemain}:${ms.infectedCount}:${Math.ceil(ms.surgeTimer)}:${Math.ceil(ms.myFlareCd || 0)}:${myRole}:${state.phase}`;
+    if (sig === lastModeBarSig) return;
+    lastModeBarSig = sig;
+    bar.innerHTML = `
+      <span class="mode-pill-tag ${myRole === 'hunter' ? 'is-crimson' : ''}">🌅 黎明倒數 ${ms.dawnRemain}s · ☣️ 感染體 ${ms.infectedCount}</span>
+      ${myRole !== 'hunter' ? `<button type="button" class="mode-act-btn btn-emerald" id="mbtn-i-flare" data-hk="1" ${state.phase !== 'hunt' || (ms.myFlareCd || 0) > 0 ? 'disabled' : ''}>[1] ✨ 聖光淨化 80金${(ms.myFlareCd || 0) > 0 ? ` (${Math.ceil(ms.myFlareCd)}s)` : ''}</button>` : '<span class="mode-pill-tag is-crimson">獵殺所有倖存者阻止黎明！</span>'}
+    `;
+    $('mbtn-i-flare')?.addEventListener('click', () => { sound.playUiClick(); sendCmd({ type: 'infectionFlare' }); });
+  } else if (ms.kind === 'bounty_boss') {
+    const dpsTxt = (ms.topDps || []).map((d, i) => `${i + 1}.${d.name} ${d.dmg}`).join(' | ');
+    const sig = `R:${ms.bossPhase}:${Math.ceil(ms.hornTimer)}:${dpsTxt}:${Math.ceil(ms.mySupplyCd || 0)}:${Math.ceil(ms.myHornCd || 0)}:${state.phase}`;
+    if (sig === lastModeBarSig) return;
+    lastModeBarSig = sig;
+    bar.innerHTML = `
+      <span class="mode-pill-tag is-crimson">👹 泰坦 P${ms.bossPhase}${ms.hornTimer > 0 ? ` · 📯增傷 ${Math.ceil(ms.hornTimer)}s` : ''}</span>
+      ${dpsTxt ? `<span class="dps-mini">🏆 ${escapeHtml(dpsTxt)}</span>` : ''}
+      <button type="button" class="mode-act-btn btn-emerald" id="mbtn-r-supply" data-hk="1" ${(ms.mySupplyCd || 0) > 0 ? 'disabled' : ''}>[1] 📦 支援空投 60金${(ms.mySupplyCd || 0) > 0 ? ` (${Math.ceil(ms.mySupplyCd)}s)` : ''}</button>
+      <button type="button" class="mode-act-btn btn-gold" id="mbtn-r-horn" data-hk="2" ${(ms.myHornCd || 0) > 0 ? 'disabled' : ''}>[2] 📯 集火號角 35電${(ms.myHornCd || 0) > 0 ? ` (${Math.ceil(ms.myHornCd)}s)` : ''}</button>
+    `;
+    $('mbtn-r-supply')?.addEventListener('click', () => { sound.playUiClick(); sendCmd({ type: 'raidSupply' }); });
+    $('mbtn-r-horn')?.addEventListener('click', () => { sound.playUiClick(); sendCmd({ type: 'raidHorn' }); });
+  } else if (ms.kind === 'swap_curse') {
+    const sig = `S:${ms.swapRemain}:${ms.isMeAnchored}:${Math.ceil(ms.myAnchorCd || 0)}:${Math.ceil(ms.myForceCd || 0)}:${myRole}:${state.phase}`;
+    if (sig === lastModeBarSig) return;
+    lastModeBarSig = sig;
+    bar.innerHTML = `
+      <span class="mode-pill-tag is-chaos">🔮 下次換房 ${ms.swapRemain}s${ms.isMeAnchored ? ' · ⚓已錨定' : ''}</span>
+      ${myRole !== 'hunter' ? `
+        <button type="button" class="mode-act-btn btn-cyan" id="mbtn-s-anchor" data-hk="1" ${ms.isMeAnchored || (ms.myAnchorCd || 0) > 0 ? 'disabled' : ''}>[1] ⚓ 靈魂錨定 75金${(ms.myAnchorCd || 0) > 0 ? ` (${Math.ceil(ms.myAnchorCd)}s)` : ''}</button>
+        <button type="button" class="mode-act-btn btn-chaos" id="mbtn-s-force" data-hk="2" ${(ms.myForceCd || 0) > 0 ? 'disabled' : ''}>[2] ⚡ 強制換位 50電${(ms.myForceCd || 0) > 0 ? ` (${Math.ceil(ms.myForceCd)}s)` : ''}</button>
+      ` : '<span class="mode-pill-tag">獵夢者：趁換房混亂逐個擊破！</span>'}
+    `;
+    $('mbtn-s-anchor')?.addEventListener('click', () => { sound.playUiClick(); sendCmd({ type: 'swapAnchor' }); });
+    $('mbtn-s-force')?.addEventListener('click', () => { sound.playUiClick(); sendCmd({ type: 'swapForce' }); });
   }
 }
 
@@ -1785,7 +1878,7 @@ function renderBedPanel(container, me, room, bedObj = null, state = null) {
   const curSprite = getBedSpriteKey(bedLv);
   const nextSprite = (isMyBed && next) ? getBedSpriteKey(bedLv + 1) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-11" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-12" alt="" title="升級後新外觀" />`
     : '';
 
   if (!isMyBed) {
@@ -1795,7 +1888,7 @@ function renderBedPanel(container, me, room, bedObj = null, state = null) {
     box.className = 'upgrade-box';
     box.innerHTML = `
       <div class="upgrade-head">
-        <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-11" alt="" /></div>
+        <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-12" alt="" /></div>
         <div class="upgrade-meta">
           <strong>${mateLabel} (Lv.${bedLv})</strong>
           <div>獨立產出：${mate && mate.alive ? `+${cur.gps} 金/秒（匯入共用金庫）` : '無人使用中'}</div>
@@ -1824,7 +1917,7 @@ function renderBedPanel(container, me, room, bedObj = null, state = null) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-11" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-12" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${cur.name} (Lv.${bedLv})</strong>
         <div>獨立產出：+${cur.gps} 金/秒${room.hasGrave ? '（聚財 +20%）' : ''}${room.isDuo ? ' · 匯入雙人共用金庫' : ''}</div>
@@ -1853,7 +1946,7 @@ function renderDoorPanel(container, me, room) {
   const curSprite = room.doorBroken ? 'door_broken' : getDoorSpriteKey(room.doorLv);
   const nextSprite = next ? getDoorSpriteKey(room.doorBroken ? 1 : (room.doorLv + 1)) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-11" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-12" alt="" title="升級後新外觀" />`
     : '';
 
   const curHp = Math.ceil(room.doorHp);
@@ -1888,7 +1981,7 @@ function renderDoorPanel(container, me, room) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-11" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-12" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${room.doorBroken ? '破損門框' : `${cur.name} (Lv.${room.doorLv})`}</strong>
         <div>剩餘血量：${room.doorBroken ? '已摧毀' : `${curHp} / ${maxHp} (${Math.round(pct)}%)`}</div>
@@ -1937,28 +2030,28 @@ function renderBuildList(container, tx, ty, me, room, tabsEl) {
       label: '基礎設施',
       items: [
         {
-          type: 'turret', name: '防禦炮台', img: '/assets/turret.png?v=20261228-11',
+          type: 'turret', name: '防禦炮台', img: '/assets/turret.png?v=20261228-12',
           cost: `${TURRET_LEVELS[1].costGold} 金`,
           desc: `自動鎖定射擊（傷害 ${TURRET_LEVELS[1].dmg}，Lv.4 解鎖分支）`,
           can: me.gold >= TURRET_LEVELS[1].costGold,
           btnLabel: me.gold >= TURRET_LEVELS[1].costGold ? '建造' : '不足',
         },
         {
-          type: 'console', name: '遊戲機', img: '/assets/console.png?v=20261228-11',
+          type: 'console', name: '遊戲機', img: '/assets/console.png?v=20261228-12',
           cost: `${CONSOLE_LEVELS[1].costGold} 金`,
           desc: room.bedLv < 4 ? '需床鋪 Lv.4 解鎖' : '持續產出電力（5 階進化）',
           can: room.bedLv >= 4 && me.gold >= CONSOLE_LEVELS[1].costGold,
           btnLabel: room.bedLv < 4 ? '未解鎖' : (me.gold >= CONSOLE_LEVELS[1].costGold ? '建造' : '不足'),
         },
         {
-          type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png?v=20261228-11',
+          type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png?v=20261228-12',
           cost: `${REPAIR_LEVELS[1].costPower} 電`,
           desc: '每秒自動修復房門 1.6%（最高 2.8%）',
           can: repairCount < 4 && me.power >= REPAIR_LEVELS[1].costPower,
           btnLabel: repairCount >= 4 ? '已滿' : (me.power >= REPAIR_LEVELS[1].costPower ? '建造' : '不足'),
         },
         {
-          type: 'mine', name: '銅礦機', img: '/assets/mine.png?v=20261228-11',
+          type: 'mine', name: '銅礦機', img: '/assets/mine.png?v=20261228-12',
           cost: `${MINE_LEVELS[1].costPower} 電`,
           desc: '每秒產 +12 金，可升鑽石礦機',
           can: me.power >= MINE_LEVELS[1].costPower,
@@ -1973,7 +2066,7 @@ function renderBuildList(container, tx, ty, me, room, tabsEl) {
         const built = room.buildings.some(b => b.type === g.id);
         const can = !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0);
         return {
-          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-11`,
+          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-12`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can,
@@ -1988,7 +2081,7 @@ function renderBuildList(container, tx, ty, me, room, tabsEl) {
         const built = room.buildings.some(b => b.type === g.id);
         const can = !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0);
         return {
-          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-11`,
+          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-12`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can,
@@ -2003,7 +2096,7 @@ function renderBuildList(container, tx, ty, me, room, tabsEl) {
         const built = room.buildings.some(b => b.type === g.id);
         const can = !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0);
         return {
-          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-11`,
+          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-12`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can,
@@ -2131,7 +2224,7 @@ function renderUpgradePanel(container, b, me, room) {
   const curSprite = getBuildingSpriteKey(b.type, b.lv, b.branch);
   const nextSprite = next ? getBuildingSpriteKey(b.type, b.lv + 1, b.branch) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-11" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-12" alt="" title="升級後新外觀" />`
     : '';
 
   const canRollMystery = b.type === 'mystery_box' && room.mysteryCd <= 0 && me.gold >= MYSTERY_BOX_COST;
@@ -2141,7 +2234,7 @@ function renderUpgradePanel(container, b, me, room) {
 
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-11" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-12" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${title}</strong>
         <div>${statDesc}</div>
@@ -2193,7 +2286,7 @@ function renderUpgradePanel(container, b, me, room) {
         card.className = 'branch-card';
         card.innerHTML = `
           <div class="branch-card-head">
-            <img src="/assets/${br.sprite}.png?v=20261228-11" alt="" />
+            <img src="/assets/${br.sprite}.png?v=20261228-12" alt="" />
             <strong>${br.name}</strong>
           </div>
           <div class="branch-card-desc">${br.desc}</div>
@@ -2244,7 +2337,7 @@ function renderDeadBuildingPanel(container, b, room) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-11" alt="" /></div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-12" alt="" /></div>
       <div class="upgrade-meta">
         <strong>${name}</strong>
         <div>此房間原主人已陣亡，你可以手動變賣該設施回收資源。</div>
@@ -2477,3 +2570,19 @@ if (nickname.length >= 2) {
   showScreen('nickname');
   setTimeout(() => $('nickname-input').focus(), 40);
 }
+
+
+// Global hotkeys 1/2/3 for Mode Action Bar buttons
+window.addEventListener('keydown', (e) => {
+  if (!activeMode || e.repeat) return;
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.key === '1' || e.key === '2' || e.key === '3') {
+    const bar = $('hud-mode-bar');
+    if (!bar || bar.classList.contains('hidden')) return;
+    const btns = Array.from(bar.querySelectorAll('button.mode-act-btn'));
+    const idx = Number(e.key) - 1;
+    if (btns[idx] && !btns[idx].disabled) {
+      btns[idx].click();
+    }
+  }
+});

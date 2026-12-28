@@ -134,6 +134,70 @@ export const GAME_MODES = {
     desc: '15 秒閃電開戰、3 倍經濟狂飆！上床即免費贈送 1 座神秘魔盒（抽獎半價且冷卻減半），獵夢者開局即 Lv.3 且雙倍經驗成長，全場高能神仙打架！',
     tags: ['3 倍極速發育', '開局免費送魔盒', '獵夢者 Lv.3 起步'],
   },
+  infection: {
+    id: 'infection',
+    name: '屍潮感染',
+    enName: 'ZOMBIE INFECTION',
+    badge: '1→N 陣營反轉 · 黎明 180 秒求生',
+    maxPoolSlots: 6,
+    minPoolPlayers: 2,
+    sleeperCount: 5,
+    hunterCount: 1,
+    defaultAiDiff: 'normal',
+    forceAiDiff: null,
+    allowHunterVote: true,
+    allowHunterRole: true,
+    onlineAllSleepers: false,
+    onlineAllHunters: false,
+    isInfection: true,
+    prepSeconds: 22,
+    art: '/assets/mode_infection.jpg',
+    desc: '開局 1 名零號感染者對抗 5 名倖存者！每當宿友倒下即刻轉化為玩家操控的「感染體獵夢者」加入屍潮圍攻；倖存者觸發絕境腎上腺素並可使用聖光淨化彈，撐過 180 秒黎明即獲勝！',
+    tags: ['陣營反轉 1→N 屍潮', '倒下直接變鬼反殺', '180 秒黎明生存戰'],
+  },
+  bounty_boss: {
+    id: 'bounty_boss',
+    name: '巨獸討伐戰',
+    enName: 'TITAN RAID CO-OP',
+    badge: '2–6 人共鬥 · 三階段世界 Boss',
+    maxPoolSlots: 6,
+    minPoolPlayers: 2,
+    sleeperCount: 6,
+    hunterCount: 1,
+    defaultAiDiff: 'hard',
+    forceAiDiff: null,
+    allowHunterVote: false,
+    allowHunterRole: false,
+    onlineAllSleepers: true,
+    onlineAllHunters: false,
+    isTitanRaid: true,
+    prepSeconds: 25,
+    econMult: 1.5,
+    art: '/assets/mode_boss.jpg',
+    desc: '全員聯手討伐 Lv.6 起步、4 倍巨量血條的「宿管泰坦·魔神」！Boss 擁有三階段狂化與震盪波機制；隊友可施放「支援空投」救急補門、「集火號角」全場炮台狂飆，並即時角逐討伐傷害榜！',
+    tags: ['全員共鬥世界 Boss', '支援空投 & 集火號角', '即時討伐傷害排行'],
+  },
+  swap_curse: {
+    id: 'swap_curse',
+    name: '靈魂互換',
+    enName: 'SOUL SWAP CHAOS',
+    badge: '每 35 秒全員換房 · 錨定 & 強制換位',
+    maxPoolSlots: 7,
+    minPoolPlayers: 2,
+    sleeperCount: 6,
+    hunterCount: 1,
+    defaultAiDiff: 'normal',
+    forceAiDiff: null,
+    allowHunterVote: true,
+    allowHunterRole: true,
+    onlineAllSleepers: false,
+    onlineAllHunters: false,
+    isSwapCurse: true,
+    prepSeconds: 25,
+    art: '/assets/mode_swap.jpg',
+    desc: '午夜咒術降臨！每 35 秒所有在床宿友強制隨機互換房間與整套防線（保留個人錢包）！可施放「靈魂錨定」守住神裝堡壘，或在獵夢者破門前一刻發動「強制換位」把危房甩給對手！',
+    tags: ['每 35 秒全員換房', '靈魂錨定防偷家', '破門前極限強制換位'],
+  },
 };
 
 export const CHAOS_ROULETTE_INTERVAL = 30;
@@ -147,6 +211,21 @@ export const TRAITOR_FEED_CD = 18;
 export const TRAITOR_BLACKOUT_CD = 28;
 export const TRAITOR_AWAKEN_TIME = 75;
 export const TRAITOR_ACCUSE_CD = 25;
+export const INFECTION_DAWN_SECONDS = 180;
+export const INFECTION_FLARE_COST_GOLD = 80;
+export const INFECTION_FLARE_CD = 28;
+
+export const RAID_SUPPLY_COST_GOLD = 60;
+export const RAID_SUPPLY_CD = 16;
+export const RAID_HORN_COST_POWER = 35;
+export const RAID_HORN_CD = 25;
+
+export const SWAP_INTERVAL = 35;
+export const SWAP_ANCHOR_COST_GOLD = 75;
+export const SWAP_ANCHOR_CD = 40;
+export const SWAP_FORCE_COST_POWER = 50;
+export const SWAP_FORCE_CD = 35;
+
 
 export function normalizeGameMode(mode) {
   if (mode === 'duo') return 'duo';
@@ -154,6 +233,9 @@ export function normalizeGameMode(mode) {
   if (mode === 'traitor') return 'traitor';
   if (mode === 'chaos_royale') return 'chaos_royale';
   if (mode === 'blitz_box') return 'blitz_box';
+  if (mode === 'infection') return 'infection';
+  if (mode === 'bounty_boss') return 'bounty_boss';
+  if (mode === 'swap_curse') return 'swap_curse';
   return 'classic';
 }
 

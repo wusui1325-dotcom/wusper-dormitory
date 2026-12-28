@@ -12,6 +12,9 @@ const MODE_PREFIX = {
   traitor: 'T',
   chaos_royale: 'C',
   blitz_box: 'B',
+  infection: 'I',
+  bounty_boss: 'R',
+  swap_curse: 'S',
 };
 
 // Unbiased cryptographic random integer in [0, max) using rejection sampling
@@ -716,7 +719,7 @@ export default {
       return new Response(JSON.stringify({
         ok: true,
         service: 'wusper-dormitory',
-        version: '20261228-11',
+        version: '20261228-12',
         modes: Object.keys(GAME_MODES),
       }), {
         headers: {
