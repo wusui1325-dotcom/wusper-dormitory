@@ -6,9 +6,9 @@ import {
   HUNTER_DROP_DEFS,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   createMapGrid,
-} from './constants.js?v=20261228-2';
+} from './constants.js?v=20261228-3';
 
-const VER = '20261228-2';
+const VER = '20261228-3';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
@@ -1134,7 +1134,7 @@ export class GameRenderer {
     if (owner && owner.alive && owner.state === 'sleeping') {
       const sbImg = this.images.sleeper_bed;
       if (sbImg) {
-        ctx.drawImage(sbImg, px + TILE_SIZE * 0.15, py + TILE_SIZE * 0.19, TILE_SIZE * 0.70, TILE_SIZE * 0.70);
+        ctx.drawImage(sbImg, px + TILE_SIZE * 0.14, py + TILE_SIZE * 0.14, TILE_SIZE * 0.72, TILE_SIZE * 0.76);
       } else {
         ctx.fillStyle = '#38302a';
         ctx.beginPath();
