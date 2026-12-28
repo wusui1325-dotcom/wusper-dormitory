@@ -3,10 +3,10 @@ import {
   BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, TURRET_BRANCHES, TURRET_BRANCH_UNLOCK_LV, getTurretEffectiveStats, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
   GADGET_DEFS, MYSTERY_BOX_COST, HUNTER_PASSIVES,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterTitle,
-} from './constants.js?v=20261228-10';
-import { GameEngine } from './engine.js?v=20261228-10';
-import { GameRenderer } from './renderer.js?v=20261228-10';
-import { sound } from './audio.js?v=20261228-10';
+} from './constants.js?v=20261228-11';
+import { GameEngine } from './engine.js?v=20261228-11';
+import { GameRenderer } from './renderer.js?v=20261228-11';
+import { sound } from './audio.js?v=20261228-11';
 
 const $ = (id) => document.getElementById(id);
 
@@ -158,10 +158,34 @@ function openModeSelect(flow) {
   $('mode-classic-slot-tag').textContent = isOnline ? '7 人獨立匹配池' : '雙陣營可選';
   $('mode-duo-slot-tag').textContent = isOnline ? '2 人獨立匹配池' : '室友進階 AI';
   $('mode-duo-hunter-slot-tag').textContent = isOnline ? '2 人獨立匹配池' : '搭檔進階 AI';
+  if ($('mode-traitor-slot-tag')) $('mode-traitor-slot-tag').textContent = isOnline ? '2–7 人獨立池' : '內鬼 / 宿友可選';
+  if ($('mode-chaos-slot-tag')) $('mode-chaos-slot-tag').textContent = isOnline ? '2–7 人大逃殺' : '全員互坑吃雞';
+  if ($('mode-blitz-slot-tag')) $('mode-blitz-slot-tag').textContent = isOnline ? '2–6 人爽局池' : '3×經濟極速局';
   $('mode-classic-cta-text').textContent = isOnline ? '進入經典匹配準備室' : '進入經典訓練選角';
   $('mode-duo-cta-text').textContent = isOnline ? '進入雙人匹配準備室' : '進入雙人訓練選角';
   $('mode-duo-hunter-cta-text').textContent = isOnline ? '進入雙獵夢者準備室' : '進入雙獵夢者訓練';
+  if ($('mode-traitor-cta-text')) $('mode-traitor-cta-text').textContent = isOnline ? '進入血月內鬼準備室' : '進入血月內鬼訓練';
+  if ($('mode-chaos-cta-text')) $('mode-chaos-cta-text').textContent = isOnline ? '進入大亂鬥準備室' : '進入大亂鬥訓練';
+  if ($('mode-blitz-cta-text')) $('mode-blitz-cta-text').textContent = isOnline ? '進入魔盒狂歡準備室' : '進入魔盒狂歡訓練';
   showScreen('mode');
+  if (isOnline) {
+    fetch('/api/modes-status').then(r => r.ok ? r.json() : null).then(data => {
+      if (!data || !data.counts) return;
+      const mapIds = {
+        classic: ['mode-classic-slot-tag', '7 人池'],
+        duo: ['mode-duo-slot-tag', '2 人池'],
+        duo_hunter: ['mode-duo-hunter-slot-tag', '2 人池'],
+        traitor: ['mode-traitor-slot-tag', '7 人池'],
+        chaos_royale: ['mode-chaos-slot-tag', '7 人池'],
+        blitz_box: ['mode-blitz-slot-tag', '6 人池'],
+      };
+      for (const [m, [elId, label]] of Object.entries(mapIds)) {
+        const el = $(elId);
+        const cnt = data.counts[m] || 0;
+        if (el && cnt > 0) el.textContent = `${label} · ${cnt} 人在線`;
+      }
+    }).catch(() => {});
+  }
 }
 
 $('btn-enter-pool').addEventListener('click', () => {
@@ -246,9 +270,15 @@ function enterMatchPool(gameMode = selectedGameMode) {
   lastPoolSlots = Array(poolMaxSlots).fill(null);
 
   $('pool-mode-tag').textContent = `${modeCfg.name} · 獨立匹配池`;
-  $('pool-title').textContent = selectedGameMode === 'duo'
-    ? '雙人合租準備室'
-    : (selectedGameMode === 'duo_hunter' ? '雙人獵夢者準備室' : '經典匹配準備室');
+  const poolTitles = {
+    classic: '經典匹配準備室',
+    duo: '雙人合租準備室',
+    duo_hunter: '雙人獵夢者準備室',
+    traitor: '血月內鬼準備室',
+    chaos_royale: '宿管大亂鬥準備室',
+    blitz_box: '魔盒極速狂歡準備室',
+  };
+  $('pool-title').textContent = poolTitles[selectedGameMode] || '匹配準備室';
   $('btn-pool-vote-hunter').classList.toggle('hidden', !poolAllowHunterVote);
   showScreen('pool');
   $('pool-badge').textContent = `0 / ${poolMaxSlots}`;
@@ -436,20 +466,43 @@ function openTrainingRoom(gameMode = selectedGameMode) {
   const allowHunter = modeCfg.allowHunterRole !== false;
 
   $('training-mode-tag').textContent = `${modeCfg.name} · 單人訓練室`;
-  $('training-title').textContent = allowHunter ? '選擇你的陣營' : '雙人合租訓練';
+  const isTraitor = selectedGameMode === 'traitor';
+  const isChaos = selectedGameMode === 'chaos_royale';
+  const isBlitz = selectedGameMode === 'blitz_box';
+  $('training-title').textContent = isTraitor
+    ? '選擇你的身分（宿友 / 血月內鬼）'
+    : (isChaos ? '宿管大亂鬥 · 全員互坑' : (allowHunter ? '選擇你的陣營' : '雙人合租訓練'));
   $('training-subtitle').textContent = isDuo
     ? '開局直接位於 C1 雙人合租大宅床上，與進階 AI 室友聯手守房。'
     : (isDuoHunter
       ? '兩名獵夢者從不同禁區同時出擊！搭檔獵夢者固定為進階 AI，其餘宿友難度可自選。'
-      : '完整 6 名躺平者對抗 1 名獵夢者，其餘席位由 AI 接管。');
+      : (isTraitor
+        ? '全員偽裝成躺平者！選擇躺平者揪出 AI 內鬼，或選擇血月內鬼暗中飼鬼斷電並現形變身雙鬼！'
+        : (isChaos
+          ? '全員互坑大逃殺！沒有隊友，善用引鬼符與偷電賊撐到最後成為唯一贏家！'
+          : (isBlitz
+            ? '15 秒閃電開戰、3 倍經濟狂飆、上床即送免費神秘魔盒，獵夢者 Lv.3 起步！'
+            : '完整 6 名躺平者對抗 1 名獵夢者，其餘席位由 AI 接管。'))));
   $('role-desc-sleeper').textContent = isDuo
     ? '開局直接就位於 C1 雙人合租大宅床上！與自動進階難度 AI 室友共用金幣、電力與防禦建築，各自床鋪獨立升級與產出。'
     : (isDuoHunter
       ? '挑戰在兩名異地出生的獵夢者圍攻下生存發育，構築防線擊殺雙鬼！'
-      : '開局尋找宿舍上床關門，靠床鋪與礦機累積金幣與電力，建造炮台、維修台與高科技設施擊殺獵夢者。');
+      : (isTraitor
+        ? '扮演忠誠宿友！一邊守房發育，一邊揪出暗中破壞的血月內鬼並發起公審投票！'
+        : (isChaos
+          ? '在 30 秒一次的混沌輪盤異變中求生，用引鬼符禍水東引、用偷電賊洗劫最富對手！'
+          : (isBlitz
+            ? '開局上床即免費送 1 座神秘魔盒，3 倍經濟產出、50 金狂抽魔盒打造神裝防線！'
+            : '開局尋找宿舍上床關門，靠床鋪與礦機累積金幣與電力，建造炮台、維修台與高科技設施擊殺獵夢者。'))));
+  const hunterTitleEl = document.querySelector('#role-pick-hunter .role-title');
+  if (hunterTitleEl) hunterTitleEl.textContent = isTraitor ? '血月內鬼' : '獵夢者';
   $('role-desc-hunter').textContent = isDuoHunter
     ? '與自動進階 AI 獵夢者搭檔從不同禁區同時出擊，雙鬼夾擊摧毀所有宿舍防線！'
-    : '30 秒解除禁錮後於邊緣出擊，攻擊房門與擊殺宿友累積經驗升級，施放狂暴與震懾摧毀所有防線。';
+    : (isTraitor
+      ? '開局偽裝成躺平者上床發育！暗中飼鬼、全場拉閘斷電，75 秒後血月現形化身為第二名獵夢者！'
+      : (isBlitz
+        ? '15 秒極速解封且開局即 Lv.3，雙倍經驗成長與 -35% 技能冷卻，火力全開橫掃宿舍！'
+        : '30 秒解除禁錮後於邊緣出擊，攻擊房門與擊殺宿友累積經驗升級，施放狂暴與震懾摧毀所有防線。'));
 
   $('role-pick-hunter').classList.toggle('hidden', !allowHunter);
   $('training-role-grid').classList.toggle('single-role', !allowHunter);
@@ -514,7 +567,7 @@ function startTrainingMatch(role, diff, gameMode = selectedGameMode) {
   stopActiveGame();
   activeMode = 'training';
   selectedGameMode = normalizeGameMode(gameMode);
-  myRole = role;
+  myRole = (selectedGameMode === 'traitor' && role === 'hunter') ? 'sleeper' : role;
   lastEventSeq = 0;
   resultShown = false;
 
@@ -525,17 +578,205 @@ function startTrainingMatch(role, diff, gameMode = selectedGameMode) {
     aiDifficulty: diff,
     humanPlayers: [{ id: playerId, name: nickname, role }],
   });
-  lastState = localEngine.getSnapshot();
+  lastState = localEngine.getSnapshot(playerId);
   enterGameScreen();
+}
+
+// ---- Weak-Network Stack: Delta Merge, RTT/Weak-Net Monitor, Auto-Reconnect & Command Queue ----
+let activeRoomId = null;
+let roomReconnectTimer = null;
+let roomReconnectAttempt = 0;
+let roomPingTimer = null;
+let lastRoomMsgTs = 0;
+let netRttMs = 0;
+let isWeakNet = false;
+let lastReportedWeakNet = null;
+let nextCmdSeq = 1;
+const pendingCmdQueue = [];
+let lastMoveSendTs = 0;
+
+function mergeDeltaState(prev, incoming) {
+  if (!incoming) return prev;
+  if (!incoming.hunter && Array.isArray(incoming.hunters) && incoming.hunters.length > 0) {
+    incoming.hunter = incoming.hunters[0];
+  }
+  if (incoming.delta && prev && Array.isArray(prev.rooms)) {
+    const rooms = prev.rooms.slice();
+    if (Array.isArray(incoming.roomsDelta)) {
+      for (const rd of incoming.roomsDelta) {
+        const idx = rooms.findIndex(r => r.id === rd.id);
+        if (idx !== -1) rooms[idx] = rd;
+        else rooms.push(rd);
+      }
+    }
+    incoming.rooms = rooms;
+  } else if (!Array.isArray(incoming.rooms) && prev && Array.isArray(prev.rooms)) {
+    incoming.rooms = prev.rooms;
+  }
+  return incoming;
+}
+
+function updateNetPillUi(rtt, weak) {
+  const pill = $('hud-net-pill');
+  const txt = $('hud-net-text');
+  if (!pill || !txt) return;
+  if (activeMode !== 'online') {
+    pill.classList.add('hidden');
+    return;
+  }
+  pill.classList.remove('hidden');
+  const ms = Math.max(1, Math.round(rtt));
+  txt.textContent = weak ? `${ms}ms · 弱網省流` : `${ms}ms`;
+  pill.classList.toggle('net-weak', weak);
+  pill.classList.toggle('net-warn', !weak && ms > 140);
+}
+
+function setReconnectBanner(text) {
+  const el = $('hud-reconnect-banner');
+  if (!el) return;
+  if (!text) {
+    el.classList.add('hidden');
+  } else {
+    el.textContent = text;
+    el.classList.remove('hidden');
+  }
+}
+
+function clearRoomTimers() {
+  if (roomReconnectTimer) { clearTimeout(roomReconnectTimer); roomReconnectTimer = null; }
+  if (roomPingTimer) { clearInterval(roomPingTimer); roomPingTimer = null; }
+}
+
+function flushPendingCmds() {
+  if (!roomWs || roomWs.readyState !== 1) return;
+  while (pendingCmdQueue.length > 0) {
+    const item = pendingCmdQueue.shift();
+    try { roomWs.send(JSON.stringify(item)); } catch { break; }
+  }
+}
+
+function connectRoomSocket(roomId, isReconnect = false) {
+  clearRoomTimers();
+  if (roomWs) {
+    const old = roomWs;
+    roomWs = null;
+    try { old.close(); } catch {}
+  }
+  if (activeMode !== 'online' || !roomId) return;
+
+  const url = `${wsOrigin()}/ws/room/${encodeURIComponent(roomId)}?pid=${encodeURIComponent(playerId)}`;
+  const ws = new WebSocket(url);
+  roomWs = ws;
+  lastRoomMsgTs = performance.now();
+
+  ws.addEventListener('open', () => {
+    if (roomWs !== ws) return;
+    roomReconnectAttempt = 0;
+    lastRoomMsgTs = performance.now();
+    setReconnectBanner('');
+    if (isReconnect) showToast('已自動重連至房間！');
+    // Check browser NetworkInformation API hint
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn && ['slow-2g', '2g', '3g'].includes(conn.effectiveType)) {
+      isWeakNet = true;
+    }
+    try { ws.send(JSON.stringify({ type: 'netMode', weak: isWeakNet })); } catch {}
+    lastReportedWeakNet = isWeakNet;
+    try { ws.send(JSON.stringify({ type: 'ping', t: Date.now() })); } catch {}
+    flushPendingCmds();
+
+    roomPingTimer = setInterval(() => {
+      if (roomWs !== ws || ws.readyState !== 1) return;
+      const now = performance.now();
+      if (now - lastRoomMsgTs > 6500 && !resultShown) {
+        setReconnectBanner('連線逾時，正在自動重連房間...');
+        try { ws.close(); } catch {}
+        return;
+      }
+      try { ws.send(JSON.stringify({ type: 'ping', t: Date.now() })); } catch {}
+    }, 3000);
+  });
+
+  ws.addEventListener('message', (ev) => {
+    if (roomWs !== ws) return;
+    lastRoomMsgTs = performance.now();
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === 'pong') {
+        const sample = Math.max(1, Date.now() - (Number(msg.t) || Date.now()));
+        netRttMs = netRttMs ? (netRttMs * 0.65 + sample * 0.35) : sample;
+        const nextWeak = netRttMs > 260;
+        if (nextWeak !== isWeakNet) {
+          isWeakNet = nextWeak;
+          if (ws.readyState === 1 && lastReportedWeakNet !== isWeakNet) {
+            lastReportedWeakNet = isWeakNet;
+            ws.send(JSON.stringify({ type: 'netMode', weak: isWeakNet }));
+          }
+        }
+        updateNetPillUi(netRttMs, isWeakNet);
+      } else if (msg.type === 'init') {
+        myRole = msg.role;
+        if (msg.gameMode) {
+          selectedGameMode = normalizeGameMode(msg.gameMode);
+          renderer.setGameMode(selectedGameMode);
+        }
+        lastState = mergeDeltaState(null, msg.state);
+        if (!isReconnect) {
+          renderer.resetSmooth();
+          centerCameraOnMe();
+        }
+        updateRoleBadge();
+      } else if (msg.type === 'state') {
+        lastState = mergeDeltaState(lastState, msg.state);
+        if (lastState && lastState.events && lastState.events.length > 0) {
+          processEvents(lastState.events);
+        }
+      } else if (msg.type === 'peerStatus') {
+        if (msg.name) {
+          pushFeed(msg.connected ? `${msg.name} 已重新連線` : `${msg.name} 暫時斷線（等待重連）`);
+        }
+      } else if (msg.type === 'toast') {
+        showToast(msg.text);
+      }
+    } catch {}
+  });
+
+  const scheduleReconnect = () => {
+    if (roomWs !== ws) return;
+    clearRoomTimers();
+    if (activeMode !== 'online' || resultShown || !activeRoomId) return;
+    roomReconnectAttempt++;
+    if (roomReconnectAttempt > 12) {
+      setReconnectBanner('無法重連伺服器，請退出後重新匹配');
+      showToast('連線中斷次數過多，請檢查網路');
+      return;
+    }
+    const delay = Math.min(5000, 800 * Math.pow(1.6, roomReconnectAttempt - 1));
+    setReconnectBanner(`網路波動，${(delay / 1000).toFixed(1)} 秒後自動重連（第 ${roomReconnectAttempt} 次）...`);
+    roomReconnectTimer = setTimeout(() => {
+      connectRoomSocket(activeRoomId, true);
+    }, delay);
+  };
+
+  ws.addEventListener('close', scheduleReconnect);
+  ws.addEventListener('error', () => {
+    try { ws.close(); } catch {}
+  });
 }
 
 function startOnlineRoom(roomId, role, gameMode = selectedGameMode) {
   stopActiveGame();
   activeMode = 'online';
+  activeRoomId = roomId;
   selectedGameMode = normalizeGameMode(gameMode);
   myRole = role;
   lastEventSeq = 0;
   resultShown = false;
+  netRttMs = 0;
+  isWeakNet = false;
+  lastReportedWeakNet = null;
+  roomReconnectAttempt = 0;
+  pendingCmdQueue.length = 0;
   sound.setAmbience(false);
   localEngine = null;
   lastState = null;
@@ -543,37 +784,7 @@ function startOnlineRoom(roomId, role, gameMode = selectedGameMode) {
   renderer.setGameMode(selectedGameMode);
   enterGameScreen();
   showToast('正在同步線上房間...');
-
-  const url = `${wsOrigin()}/ws/room/${encodeURIComponent(roomId)}?pid=${encodeURIComponent(playerId)}`;
-  roomWs = new WebSocket(url);
-
-  roomWs.addEventListener('message', (ev) => {
-    try {
-      const msg = JSON.parse(ev.data);
-      if (msg.type === 'init') {
-        myRole = msg.role;
-        if (msg.gameMode) {
-          selectedGameMode = normalizeGameMode(msg.gameMode);
-          renderer.setGameMode(selectedGameMode);
-        }
-        lastState = msg.state;
-        renderer.resetSmooth();
-        updateRoleBadge();
-        centerCameraOnMe();
-      } else if (msg.type === 'state') {
-        lastState = msg.state;
-        processEvents(lastState.events);
-      } else if (msg.type === 'toast') {
-        showToast(msg.text);
-      }
-    } catch {}
-  });
-
-  roomWs.addEventListener('close', () => {
-    if (activeMode === 'online' && !resultShown) {
-      showToast('與伺服器連線中斷');
-    }
-  });
+  connectRoomSocket(roomId, false);
 }
 
 function enterGameScreen() {
@@ -629,13 +840,20 @@ function centerCameraOnMe() {
 }
 
 function stopActiveGame() {
+  clearRoomTimers();
+  activeRoomId = null;
+  pendingCmdQueue.length = 0;
+  setReconnectBanner('');
+  if ($('hud-net-pill')) $('hud-net-pill').classList.add('hidden');
+  if ($('hud-mode-bar')) $('hud-mode-bar').classList.add('hidden');
   if (rafId) {
     cancelAnimationFrame(rafId);
     rafId = null;
   }
   if (roomWs) {
-    try { roomWs.close(); } catch {}
+    const ws = roomWs;
     roomWs = null;
+    try { ws.close(); } catch {}
   }
   localEngine = null;
   lastState = null;
@@ -649,8 +867,17 @@ function sendCmd(cmd) {
   if (activeMode === 'training' && localEngine) {
     const res = localEngine.handleCommand(playerId, cmd);
     if (res && !res.ok && res.reason) showToast(res.reason);
-  } else if (activeMode === 'online' && roomWs && roomWs.readyState === 1) {
-    roomWs.send(JSON.stringify({ type: 'cmd', cmd }));
+  } else if (activeMode === 'online') {
+    const isMove = cmd.type === 'move' || cmd.type === 'moveTo';
+    const payload = isMove
+      ? { type: 'cmd', cmd }
+      : { type: 'cmd', cid: `c${nextCmdSeq++}_${Date.now() % 10000}`, cmd };
+    if (roomWs && roomWs.readyState === 1) {
+      roomWs.send(JSON.stringify(payload));
+    } else if (!isMove) {
+      if (pendingCmdQueue.length < 10) pendingCmdQueue.push(payload);
+      showToast('重連中，指令已暫存並將於連線恢復後執行');
+    }
   }
 }
 
@@ -676,7 +903,7 @@ function gameLoop(ts) {
     }
     if (steps >= 2 && simAccum > FIXED_SIM_DT) simAccum = 0;
     if (stepped || !lastState) {
-      lastState = localEngine.getSnapshot();
+      lastState = localEngine.getSnapshot(playerId);
       processEvents(lastState.events);
     }
   }
@@ -717,7 +944,10 @@ function updateMovementInput() {
   const stopping = (dx === 0 && dy === 0) && (lastSentMove.dx !== 0 || lastSentMove.dy !== 0);
   const movedEnough = Math.hypot(dx - lastSentMove.dx, dy - lastSentMove.dy) > 0.04;
 
-  if (stopping || movedEnough) {
+  const nowTs = performance.now();
+  const minMoveInterval = activeMode === 'online' ? (isWeakNet ? 90 : 48) : 0;
+  if (stopping || (movedEnough && (nowTs - lastMoveSendTs >= minMoveInterval))) {
+    lastMoveSendTs = nowTs;
     lastSentMove = { dx, dy };
     sendCmd({ type: 'move', dx, dy });
     if (dx !== 0 || dy !== 0) {
@@ -843,6 +1073,42 @@ function processEvents(events) {
         const pan = Math.max(-0.75, Math.min(0.75, (px - renderer.cam.x) / 480));
         sound.playDoorHit(pan);
       }
+    } else if (ev.type === 'blitzFreeBox') {
+      pushFeed(`🎲 ${ev.name} 上床獲贈免費神秘魔盒！`);
+    } else if (ev.type === 'traitorSabotage') {
+      sound.playHuntStart();
+      pushFeed(ev.msg || '🩸 血月內鬼發動了暗殺技！', true);
+      showToast(ev.msg || '血月異常發生！');
+    } else if (ev.type === 'traitorAwaken') {
+      sound.playHuntStart();
+      pushFeed(`🩸 血月現形！「${ev.name}」露出真面目，化身第二名獵夢者（Lv.${ev.lv}）！`, true);
+      showToast(`🩸 ${ev.name} 血月現形！`);
+      if (ev.traitorId === playerId) {
+        myRole = 'hunter';
+        updateRoleBadge();
+        centerCameraOnMe();
+      }
+    } else if (ev.type === 'traitorVote') {
+      pushFeed(`🔍 ${ev.voterName} 舉報了「${ev.targetName}」（${ev.votes}/${ev.needed} 票）`);
+    } else if (ev.type === 'traitorExposed') {
+      sound.playBedClaim();
+      pushFeed(ev.msg || `🔍 內鬼「${ev.name}」已被公審揪出！`, true);
+      showToast(ev.msg || '內鬼暴露！');
+    } else if (ev.type === 'traitorFalseVote') {
+      pushFeed(ev.msg || '❌ 公審投票冤枉了好人！', true);
+      showToast(ev.msg || '冤枉好人！');
+    } else if (ev.type === 'chaosBounty') {
+      pushFeed(`👑 懸賞更新：${ev.roomName}（${ev.ownerName}）成為最富懸賞房（金幣 +30%）！`);
+    } else if (ev.type === 'chaosRoulette') {
+      sound.playHuntStart();
+      pushFeed(`🎰 混沌輪盤【${ev.name}】：${ev.desc}`, true);
+      showToast(`🎰 混沌輪盤：${ev.name}！`);
+    } else if (ev.type === 'chaosLure') {
+      pushFeed(`🎯 ${ev.casterName} 施放引鬼符，將獵夢者引向 ${ev.roomName}！`, true);
+    } else if (ev.type === 'chaosSiphon') {
+      pushFeed(`⚡ ${ev.casterName} 施放偷電賊，從 ${ev.victimName} 竊取 ${ev.stolen} 金並癱瘓維修！`, true);
+    } else if (ev.type === 'chaosWinner') {
+      pushFeed(`🏆 宿管大亂鬥結束！${ev.name} 成為最後唯一的倖存者！`, true);
     } else if (ev.type === 'doorBreak') {
       sound.playDoorBreak();
       if (typeof ev.tx === 'number' && typeof ev.ty === 'number') {
@@ -1023,7 +1289,108 @@ function formatTime(sec) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+
+function openTraitorAccuseModal(state) {
+  const modal = $('tile-modal');
+  const title = $('tile-modal-title');
+  const body = $('tile-modal-body');
+  const tabs = $('tile-modal-tabs');
+  if (!modal || !title || !body) return;
+  title.textContent = '🔍 公審舉報血月內鬼';
+  if (tabs) tabs.classList.add('hidden');
+  const suspects = state.sleepers.filter(s => s.alive && s.id !== playerId);
+  const vc = state.modeState?.voteCounts || {};
+  body.innerHTML = `<p style="font-size:12px;color:#cbd5e1;margin:0 0 10px;">選擇你懷疑的宿友投票（達半數立即揭露；冤枉好人將扣除 35% 金幣）</p>` +
+    suspects.map(s => `
+      <button type="button" class="build-item-btn" data-accuse-id="${escapeHtml(s.id)}" style="width:100%;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;padding:8px 12px;">
+        <strong>${escapeHtml(s.name)}</strong>
+        <span style="font-size:12px;color:#fca5a5;">${vc[s.id] ? `已獲 ${vc[s.id]} 票` : '點擊舉報'}</span>
+      </button>
+    `).join('');
+  body.querySelectorAll('[data-accuse-id]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      sendCmd({ type: 'traitorAccuse', targetId: btn.dataset.accuseId });
+      closeTileModal();
+    });
+  });
+  modal.classList.remove('hidden');
+}
+
+let lastModeBarSig = '';
+function updateModeHud(state) {
+  const bar = $('hud-mode-bar');
+  if (!bar) return;
+  const ms = state.modeState;
+  if (!ms || state.phase === 'ended') {
+    if (!bar.classList.contains('hidden')) bar.classList.add('hidden');
+    return;
+  }
+  bar.classList.remove('hidden');
+
+  // Auto-switch Traitor to Hunter role UI upon awakening
+  if (ms.kind === 'traitor' && ms.isMeTraitor && ms.awakened && myRole !== 'hunter') {
+    myRole = 'hunter';
+    updateRoleBadge();
+  }
+
+  if (ms.kind === 'traitor') {
+    const isT = !!ms.isMeTraitor;
+    const sig = `T:${isT}:${ms.exposed}:${ms.awakened}:${Math.ceil(ms.blackoutTimer)}:${Math.ceil(ms.feedCd)}:${Math.ceil(ms.blackoutCd)}:${ms.awakenRemain}:${Math.ceil(ms.myAccuseCd || 0)}:${state.phase}`;
+    if (sig === lastModeBarSig) return;
+    lastModeBarSig = sig;
+    if (isT && !ms.awakened) {
+      const canAwaken = ms.exposed || ms.awakenRemain <= 0;
+      bar.innerHTML = `
+        <span class="mode-pill-tag is-crimson">🩸 秘密身分：血月內鬼${ms.exposed ? ' (已暴露)' : ''}</span>
+        <button type="button" class="mode-act-btn btn-blood" id="mbtn-t-feed" ${state.phase !== 'hunt' || ms.feedCd > 0 ? 'disabled' : ''}>飼鬼導向 40金${ms.feedCd > 0 ? ` (${Math.ceil(ms.feedCd)}s)` : ''}</button>
+        <button type="button" class="mode-act-btn btn-blood" id="mbtn-t-blackout" ${state.phase !== 'hunt' || ms.blackoutCd > 0 ? 'disabled' : ''}>拉閘斷電 25電${ms.blackoutCd > 0 ? ` (${Math.ceil(ms.blackoutCd)}s)` : ''}</button>
+        <button type="button" class="mode-act-btn btn-gold" id="mbtn-t-awaken" ${!canAwaken ? 'disabled' : ''}>血月現形${!canAwaken ? ` (${ms.awakenRemain}s)` : ''}</button>
+      `;
+      $('mbtn-t-feed')?.addEventListener('click', () => { sound.playUiClick(); sendCmd({ type: 'traitorFeed' }); });
+      $('mbtn-t-blackout')?.addEventListener('click', () => { sound.playUiClick(); sendCmd({ type: 'traitorBlackout' }); });
+      $('mbtn-t-awaken')?.addEventListener('click', () => { sound.playUiClick(); sendCmd({ type: 'traitorAwaken' }); });
+    } else if (isT && ms.awakened) {
+      bar.innerHTML = `<span class="mode-pill-tag is-crimson">🩸 已血月現形 · 獵殺所有忠誠宿友！</span>`;
+    } else {
+      const bTag = ms.blackoutTimer > 0 ? ` · ⚡斷電 ${Math.ceil(ms.blackoutTimer)}s` : '';
+      const accuseDisabled = ms.exposed || ms.awakened || (ms.myAccuseCd || 0) > 0;
+      bar.innerHTML = `
+        <span class="mode-pill-tag">🛡️ 忠誠宿友${bTag}</span>
+        <button type="button" class="mode-act-btn btn-gold" id="mbtn-t-accuse" ${accuseDisabled ? 'disabled' : ''}>${ms.exposed ? '內鬼已暴露' : ((ms.myAccuseCd || 0) > 0 ? `公審冷卻 ${Math.ceil(ms.myAccuseCd)}s` : '🔍 公審舉報內鬼')}</button>
+      `;
+      $('mbtn-t-accuse')?.addEventListener('click', () => { sound.playUiClick(); openTraitorAccuseModal(state); });
+    }
+  } else if (ms.kind === 'chaos_royale') {
+    const evTxt = ms.activeEvent ? `🎰 ${ms.activeEvent.name} (${ms.activeEvent.ttl}s)` : `🎰 輪盤倒數 ${ms.rouletteRemain}s`;
+    const sig = `C:${evTxt}:${Math.ceil(ms.myLureCd || 0)}:${Math.ceil(ms.mySiphonCd || 0)}:${state.phase}`;
+    if (sig === lastModeBarSig) return;
+    lastModeBarSig = sig;
+    bar.innerHTML = `
+      <span class="mode-pill-tag is-chaos">${escapeHtml(evTxt)}</span>
+      <button type="button" class="mode-act-btn btn-chaos" id="mbtn-c-lure" ${state.phase !== 'hunt' || (ms.myLureCd || 0) > 0 ? 'disabled' : ''}>🎯 引鬼符 60金${(ms.myLureCd || 0) > 0 ? ` (${Math.ceil(ms.myLureCd)}s)` : ''}</button>
+      <button type="button" class="mode-act-btn btn-gold" id="mbtn-c-siphon" ${state.phase !== 'hunt' || (ms.mySiphonCd || 0) > 0 ? 'disabled' : ''}>⚡ 偷電賊 40電${(ms.mySiphonCd || 0) > 0 ? ` (${Math.ceil(ms.mySiphonCd)}s)` : ''}</button>
+    `;
+    $('mbtn-c-lure')?.addEventListener('click', () => { sound.playUiClick(); sendCmd({ type: 'chaosLure' }); });
+    $('mbtn-c-siphon')?.addEventListener('click', () => { sound.playUiClick(); sendCmd({ type: 'chaosSiphon' }); });
+  } else if (ms.kind === 'blitz_box') {
+    const me = state.sleepers.find(s => s.id === playerId);
+    const myRoom = me && me.roomId !== null ? state.rooms.find(r => r.id === me.roomId) : null;
+    const hasBox = myRoom && myRoom.buildings.some(b => b.type === 'mystery_box');
+    const boxCd = myRoom ? Math.ceil(myRoom.mysteryCd || 0) : 0;
+    const sig = `B:${hasBox}:${boxCd}:${myRole}`;
+    if (sig === lastModeBarSig) return;
+    lastModeBarSig = sig;
+    bar.innerHTML = `
+      <span class="mode-pill-tag">⚡ 3×極速經濟 · 魔盒 ${ms.mysteryBoxCost || 50}金</span>
+      ${hasBox && myRole !== 'hunter' ? `<button type="button" class="mode-act-btn btn-gold" id="mbtn-b-roll" ${boxCd > 0 ? 'disabled' : ''}>🎲 快捷抽魔盒${boxCd > 0 ? ` (${boxCd}s)` : ''}</button>` : ''}
+    `;
+    $('mbtn-b-roll')?.addEventListener('click', () => { sound.playUiClick(); sendCmd({ type: 'rollMysteryBox' }); });
+  }
+}
+
 function updateHud(state) {
+  updateModeHud(state);
   const aliveCount = state.sleepers.filter(s => s.alive).length;
   const minionCount = state.minions ? state.minions.length : 0;
   const minionSuffix = minionCount > 0 ? ` · 倀鬼 ${minionCount}` : '';
@@ -1418,7 +1785,7 @@ function renderBedPanel(container, me, room, bedObj = null, state = null) {
   const curSprite = getBedSpriteKey(bedLv);
   const nextSprite = (isMyBed && next) ? getBedSpriteKey(bedLv + 1) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-10" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-11" alt="" title="升級後新外觀" />`
     : '';
 
   if (!isMyBed) {
@@ -1428,7 +1795,7 @@ function renderBedPanel(container, me, room, bedObj = null, state = null) {
     box.className = 'upgrade-box';
     box.innerHTML = `
       <div class="upgrade-head">
-        <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-10" alt="" /></div>
+        <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-11" alt="" /></div>
         <div class="upgrade-meta">
           <strong>${mateLabel} (Lv.${bedLv})</strong>
           <div>獨立產出：${mate && mate.alive ? `+${cur.gps} 金/秒（匯入共用金庫）` : '無人使用中'}</div>
@@ -1457,7 +1824,7 @@ function renderBedPanel(container, me, room, bedObj = null, state = null) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-10" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-11" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${cur.name} (Lv.${bedLv})</strong>
         <div>獨立產出：+${cur.gps} 金/秒${room.hasGrave ? '（聚財 +20%）' : ''}${room.isDuo ? ' · 匯入雙人共用金庫' : ''}</div>
@@ -1486,7 +1853,7 @@ function renderDoorPanel(container, me, room) {
   const curSprite = room.doorBroken ? 'door_broken' : getDoorSpriteKey(room.doorLv);
   const nextSprite = next ? getDoorSpriteKey(room.doorBroken ? 1 : (room.doorLv + 1)) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-10" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-11" alt="" title="升級後新外觀" />`
     : '';
 
   const curHp = Math.ceil(room.doorHp);
@@ -1521,7 +1888,7 @@ function renderDoorPanel(container, me, room) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-10" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-11" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${room.doorBroken ? '破損門框' : `${cur.name} (Lv.${room.doorLv})`}</strong>
         <div>剩餘血量：${room.doorBroken ? '已摧毀' : `${curHp} / ${maxHp} (${Math.round(pct)}%)`}</div>
@@ -1570,28 +1937,28 @@ function renderBuildList(container, tx, ty, me, room, tabsEl) {
       label: '基礎設施',
       items: [
         {
-          type: 'turret', name: '防禦炮台', img: '/assets/turret.png?v=20261228-10',
+          type: 'turret', name: '防禦炮台', img: '/assets/turret.png?v=20261228-11',
           cost: `${TURRET_LEVELS[1].costGold} 金`,
           desc: `自動鎖定射擊（傷害 ${TURRET_LEVELS[1].dmg}，Lv.4 解鎖分支）`,
           can: me.gold >= TURRET_LEVELS[1].costGold,
           btnLabel: me.gold >= TURRET_LEVELS[1].costGold ? '建造' : '不足',
         },
         {
-          type: 'console', name: '遊戲機', img: '/assets/console.png?v=20261228-10',
+          type: 'console', name: '遊戲機', img: '/assets/console.png?v=20261228-11',
           cost: `${CONSOLE_LEVELS[1].costGold} 金`,
           desc: room.bedLv < 4 ? '需床鋪 Lv.4 解鎖' : '持續產出電力（5 階進化）',
           can: room.bedLv >= 4 && me.gold >= CONSOLE_LEVELS[1].costGold,
           btnLabel: room.bedLv < 4 ? '未解鎖' : (me.gold >= CONSOLE_LEVELS[1].costGold ? '建造' : '不足'),
         },
         {
-          type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png?v=20261228-10',
+          type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png?v=20261228-11',
           cost: `${REPAIR_LEVELS[1].costPower} 電`,
           desc: '每秒自動修復房門 1.6%（最高 2.8%）',
           can: repairCount < 4 && me.power >= REPAIR_LEVELS[1].costPower,
           btnLabel: repairCount >= 4 ? '已滿' : (me.power >= REPAIR_LEVELS[1].costPower ? '建造' : '不足'),
         },
         {
-          type: 'mine', name: '銅礦機', img: '/assets/mine.png?v=20261228-10',
+          type: 'mine', name: '銅礦機', img: '/assets/mine.png?v=20261228-11',
           cost: `${MINE_LEVELS[1].costPower} 電`,
           desc: '每秒產 +12 金，可升鑽石礦機',
           can: me.power >= MINE_LEVELS[1].costPower,
@@ -1606,7 +1973,7 @@ function renderBuildList(container, tx, ty, me, room, tabsEl) {
         const built = room.buildings.some(b => b.type === g.id);
         const can = !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0);
         return {
-          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-10`,
+          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-11`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can,
@@ -1621,7 +1988,7 @@ function renderBuildList(container, tx, ty, me, room, tabsEl) {
         const built = room.buildings.some(b => b.type === g.id);
         const can = !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0);
         return {
-          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-10`,
+          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-11`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can,
@@ -1636,7 +2003,7 @@ function renderBuildList(container, tx, ty, me, room, tabsEl) {
         const built = room.buildings.some(b => b.type === g.id);
         const can = !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0);
         return {
-          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-10`,
+          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-11`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can,
@@ -1764,7 +2131,7 @@ function renderUpgradePanel(container, b, me, room) {
   const curSprite = getBuildingSpriteKey(b.type, b.lv, b.branch);
   const nextSprite = next ? getBuildingSpriteKey(b.type, b.lv + 1, b.branch) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-10" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-11" alt="" title="升級後新外觀" />`
     : '';
 
   const canRollMystery = b.type === 'mystery_box' && room.mysteryCd <= 0 && me.gold >= MYSTERY_BOX_COST;
@@ -1774,7 +2141,7 @@ function renderUpgradePanel(container, b, me, room) {
 
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-10" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-11" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${title}</strong>
         <div>${statDesc}</div>
@@ -1826,7 +2193,7 @@ function renderUpgradePanel(container, b, me, room) {
         card.className = 'branch-card';
         card.innerHTML = `
           <div class="branch-card-head">
-            <img src="/assets/${br.sprite}.png?v=20261228-10" alt="" />
+            <img src="/assets/${br.sprite}.png?v=20261228-11" alt="" />
             <strong>${br.name}</strong>
           </div>
           <div class="branch-card-desc">${br.desc}</div>
@@ -1877,7 +2244,7 @@ function renderDeadBuildingPanel(container, b, room) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-10" alt="" /></div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-11" alt="" /></div>
       <div class="upgrade-meta">
         <strong>${name}</strong>
         <div>此房間原主人已陣亡，你可以手動變賣該設施回收資源。</div>

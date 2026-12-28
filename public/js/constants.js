@@ -70,11 +70,90 @@ export const GAME_MODES = {
     desc: '兩名獵夢者從不同禁區同時出擊！線上匹配為 2 人專屬池聯手狩獵；人機訓練另一名獵夢者固定為進階 AI，其餘規則如常。',
     tags: ['2 人獨立匹配池', '雙獵夢者異地出生', '搭檔自動進階 AI'],
   },
+  traitor: {
+    id: 'traitor',
+    name: '血月內鬼',
+    enName: 'BLOOD MOON TRAITOR',
+    badge: '隱藏叛徒 · 飼鬼斷電 · 投票揪鬼',
+    maxPoolSlots: 7,
+    minPoolPlayers: 2,
+    sleeperCount: 6,
+    hunterCount: 1,
+    defaultAiDiff: 'normal',
+    forceAiDiff: null,
+    allowHunterVote: false,
+    allowHunterRole: true,
+    onlineAllSleepers: true,
+    onlineAllHunters: false,
+    isTraitorMode: true,
+    art: '/assets/mode_traitor.jpg',
+    desc: '全員開局偽裝成躺平者，其中 1 人秘密化身「血月內鬼」！內鬼可暗中飼鬼導向、拉閘斷電甚至血月現形變身雙鬼；宿友則需透過觀察與舉報投票揪出叛徒！',
+    tags: ['2–7 人心理博弈', '秘密內鬼三大暗殺技', '宿友投票公審揪鬼'],
+  },
+  chaos_royale: {
+    id: 'chaos_royale',
+    name: '宿管大亂鬥',
+    enName: 'CHAOS ROYALE',
+    badge: '全員互坑 · 懸賞引鬼 · 混沌輪盤',
+    maxPoolSlots: 7,
+    minPoolPlayers: 2,
+    sleeperCount: 6,
+    hunterCount: 1,
+    defaultAiDiff: 'hard',
+    forceAiDiff: null,
+    allowHunterVote: false,
+    allowHunterRole: false,
+    onlineAllSleepers: true,
+    onlineAllHunters: false,
+    isChaosRoyale: true,
+    art: '/assets/mode_chaos.jpg',
+    desc: '沒有隊友，活到最後才是贏家！系統定期懸賞最富房並觸發「混沌輪盤」全局異變；玩家可施放「引鬼符」禍水東引或「偷電賊」洗劫對手金庫！',
+    tags: ['2–7 人大逃殺互坑', '引鬼符 & 偷電賊', '每 30 秒混沌輪盤'],
+  },
+  blitz_box: {
+    id: 'blitz_box',
+    name: '魔盒極速狂歡',
+    enName: 'MEGA BOX BLITZ',
+    badge: '3×經濟 · 15秒開戰 · 開局送魔盒',
+    maxPoolSlots: 6,
+    minPoolPlayers: 2,
+    sleeperCount: 5,
+    hunterCount: 1,
+    defaultAiDiff: 'normal',
+    forceAiDiff: null,
+    allowHunterVote: true,
+    allowHunterRole: true,
+    onlineAllSleepers: false,
+    onlineAllHunters: false,
+    isBlitzBox: true,
+    prepSeconds: 15,
+    econMult: 3.0,
+    mysteryBoxCost: 50,
+    mysteryBoxCdMult: 0.5,
+    art: '/assets/mode_blitz.jpg',
+    desc: '15 秒閃電開戰、3 倍經濟狂飆！上床即免費贈送 1 座神秘魔盒（抽獎半價且冷卻減半），獵夢者開局即 Lv.3 且雙倍經驗成長，全場高能神仙打架！',
+    tags: ['3 倍極速發育', '開局免費送魔盒', '獵夢者 Lv.3 起步'],
+  },
 };
+
+export const CHAOS_ROULETTE_INTERVAL = 30;
+export const CHAOS_BOUNTY_INTERVAL = 24;
+export const CHAOS_LURE_COST_GOLD = 60;
+export const CHAOS_LURE_CD = 20;
+export const CHAOS_SIPHON_COST_POWER = 40;
+export const CHAOS_SIPHON_CD = 25;
+
+export const TRAITOR_FEED_CD = 18;
+export const TRAITOR_BLACKOUT_CD = 28;
+export const TRAITOR_AWAKEN_TIME = 75;
+export const TRAITOR_ACCUSE_CD = 25;
 
 export function normalizeGameMode(mode) {
   if (mode === 'duo') return 'duo';
   if (mode === 'duo_hunter') return 'duo_hunter';
+  if (mode === 'traitor') return 'traitor';
+  if (mode === 'chaos_royale') return 'chaos_royale';
+  if (mode === 'blitz_box') return 'blitz_box';
   return 'classic';
 }
 

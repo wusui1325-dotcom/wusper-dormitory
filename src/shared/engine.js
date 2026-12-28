@@ -13,6 +13,9 @@ import {
   SKILL_CLONE_CD, SKILL_CLONE_DUR,
   getHunterLevelSpec, getMinionLevelSpec, getTurretCumulativeCost,
   GAME_MODES, normalizeGameMode, DUO_ROOM_ID, getRoomDefsForMode, getRoomBedCoords,
+  CHAOS_ROULETTE_INTERVAL, CHAOS_BOUNTY_INTERVAL, CHAOS_LURE_COST_GOLD, CHAOS_LURE_CD,
+  CHAOS_SIPHON_COST_POWER, CHAOS_SIPHON_CD,
+  TRAITOR_FEED_CD, TRAITOR_BLACKOUT_CD, TRAITOR_AWAKEN_TIME, TRAITOR_ACCUSE_CD,
   createMapGrid, isDoorOutsideTile, isTileInRoom, getRoomInteriorTiles,
 } from './constants.js';
 
@@ -29,7 +32,7 @@ export class GameEngine {
     this.mode = config.mode || 'training';
     this.aiDifficulty = config.aiDifficulty || this.modeConfig.defaultAiDiff || 'normal';
     this.elapsed = 0;
-    this.prepTimer = PREP_SECONDS;
+    this.prepTimer = this.modeConfig.prepSeconds || PREP_SECONDS;
     this.phase = 'prep';
     this.winner = null;
     this.winReason = '';
@@ -89,7 +92,9 @@ export class GameEngine {
       };
     });
 
+    this._roomById = new Map();
     for (const r of this.rooms) {
+      this._roomById.set(r.id, r);
       this._doorByTile.set(r.door[1] * MAP_COLS + r.door[0], r);
     }
 
@@ -148,15 +153,23 @@ export class GameEngine {
     }
 
     const humans = config.humanPlayers || [];
-    const humanHunters = humans.filter(p => p.role === 'hunter');
-    const humanSleepers = humans.filter(p => p.role === 'sleeper');
+    let humanHunters = humans.filter(p => p.role === 'hunter');
+    let humanSleepers = humans.filter(p => p.role === 'sleeper');
+    let preferredTraitorId = null;
+    if (this.gameMode === 'traitor' && humanHunters.length > 0) {
+      // In Traitor mode, selecting Hunter/Traitor role makes that human the secret Traitor sleeper
+      preferredTraitorId = humanHunters[0].id;
+      humanSleepers = [...humanSleepers, ...humanHunters];
+      humanHunters = [];
+    }
 
     const usedNames = new Set(humans.map(h => h.name));
     const pool = AI_NAMES.filter(n => !usedNames.has(n));
     const pickAiName = (idx) => pool[idx % pool.length] || `宿友 ${idx + 1}`;
 
+    const totalSleepers = this.modeConfig.sleeperCount || SLEEPER_COUNT;
     this.sleepers = [];
-    for (let i = 0; i < SLEEPER_COUNT; i++) {
+    for (let i = 0; i < totalSleepers; i++) {
       const sp = SLEEPER_SPAWNS[i];
       const pos = tileCenter(sp.tx, sp.ty);
       const human = humanSleepers[i] || null;
@@ -192,6 +205,9 @@ export class GameEngine {
         aiThinkCd: 1.5 + Math.random() * 1.2,
       });
     }
+
+    this._sleeperById = new Map();
+    for (const s of this.sleepers) this._sleeperById.set(s.id, s);
 
     const hunterCount = this.modeConfig.hunterCount || 1;
     const baseSpawnIdx = typeof config.hunterSpawnIdx === 'number'
@@ -279,7 +295,17 @@ export class GameEngine {
 
     this.hunters = [];
     for (let i = 0; i < hunterCount; i++) {
-      this.hunters.push(makeHunter(i, humanHunters[i] || null));
+      const h = makeHunter(i, humanHunters[i] || null);
+      if (this.gameMode === 'blitz_box') {
+        h.lv = 3;
+        const lv3 = getHunterLevelSpec(3);
+        h.xpNext = lv3.xpNext;
+        h.maxHp = lv3.maxHp;
+        h.hp = lv3.maxHp;
+        h.atk = lv3.atk;
+        h.speed = lv3.speed;
+      }
+      this.hunters.push(h);
     }
     this.hunter = this.hunters[0];
 
@@ -357,6 +383,59 @@ export class GameEngine {
         }
       }
     }
+
+    // Initialize special mode states (traitor, chaos_royale, blitz_box)
+    this.modeState = null;
+    if (this.gameMode === 'traitor') {
+      const humanPool = this.sleepers.filter(s => !s.isAI);
+      let tId = preferredTraitorId;
+      if (!tId) {
+        if (humanPool.length >= 2) {
+          tId = humanPool[Math.floor(Math.random() * humanPool.length)].id;
+        } else if (humanPool.length === 1) {
+          // Solo training as sleeper: pick an AI sleeper as the Traitor
+          const aiPool = this.sleepers.filter(s => s.isAI);
+          tId = aiPool.length > 0 ? aiPool[Math.floor(Math.random() * aiPool.length)].id : this.sleepers[0].id;
+        } else {
+          tId = this.sleepers[Math.floor(Math.random() * this.sleepers.length)].id;
+        }
+      }
+      this.modeState = {
+        kind: 'traitor',
+        traitorId: tId,
+        exposed: false,
+        awakened: false,
+        blackoutTimer: 0,
+        feedCd: 0,
+        blackoutCd: 0,
+        awakenUnlockAt: TRAITOR_AWAKEN_TIME,
+        lureRoomId: null,
+        lureTimer: 0,
+        votes: {},
+        accuseCdByPlayer: {},
+        aiActionCd: 14,
+      };
+    } else if (this.gameMode === 'chaos_royale') {
+      this.modeState = {
+        kind: 'chaos_royale',
+        bountyRoomId: null,
+        bountyTimer: 16,
+        rouletteTimer: CHAOS_ROULETTE_INTERVAL,
+        activeEvent: null,
+        lureRoomId: null,
+        lureTimer: 0,
+        lureByName: '',
+        lureCdByPlayer: {},
+        siphonCdByPlayer: {},
+        aiChaosCd: 12,
+      };
+    } else if (this.gameMode === 'blitz_box') {
+      this.modeState = {
+        kind: 'blitz_box',
+        econMult: this.modeConfig.econMult || 3.0,
+        mysteryBoxCost: this.modeConfig.mysteryBoxCost ?? 50,
+      };
+    }
   }
 
   pushEvent(type, payload = {}) {
@@ -365,8 +444,8 @@ export class GameEngine {
     if (this.events.length > 60) this.events.shift();
   }
 
-  getSleeper(id) { return this.sleepers.find(s => s.id === id) || null; }
-  getRoom(id) { return this.rooms.find(r => r.id === id) || null; }
+  getSleeper(id) { return this._sleeperById ? (this._sleeperById.get(id) || null) : (this.sleepers.find(s => s.id === id) || null); }
+  getRoom(id) { return this._roomById ? (this._roomById.get(id) || null) : (this.rooms.find(r => r.id === id) || null); }
 
   isBedTile(room, tx, ty) {
     return room.beds.some(b => b.tx === tx && b.ty === ty);
@@ -507,7 +586,8 @@ export class GameEngine {
   }
 
   getHunterSkillCdMult(h = this.hunter) {
-    return 1 - Math.min(0.40, (h.buffs.blink_charm || 0) * 0.10);
+    const base = 1 - Math.min(0.40, (h.buffs.blink_charm || 0) * 0.10);
+    return this.gameMode === 'blitz_box' ? base * 0.65 : base;
   }
 
   isSleeperInsideOrExitingRoom(sleeperId, room) {
@@ -631,6 +711,7 @@ export class GameEngine {
 
   handleCommand(playerId, cmd) {
     if (this.phase === 'ended') return { ok: false, reason: '對局已結束' };
+    if (!cmd || typeof cmd !== 'object' || typeof cmd.type !== 'string') return { ok: false, reason: '無效指令' };
 
     const cmdHunter = this.getHunter(playerId);
     if (cmdHunter) {
@@ -690,8 +771,15 @@ export class GameEngine {
 
     // Alive sleepers can sell buildings left inside dead sleepers' rooms at any time!
     if (cmd.type === 'sellDeadBuilding') {
-      return this.sellDeadBuilding(s, cmd.roomId, cmd.tx, cmd.ty);
+      return this.sellDeadBuilding(s, Number(cmd.roomId), Math.floor(Number(cmd.tx)), Math.floor(Number(cmd.ty)));
     }
+    // Special mode active abilities (usable while walking or sleeping)
+    if (cmd.type === 'traitorFeed') return this.castTraitorFeed(s, cmd.targetRoomId);
+    if (cmd.type === 'traitorBlackout') return this.castTraitorBlackout(s);
+    if (cmd.type === 'traitorAwaken') return this.castTraitorAwaken(s);
+    if (cmd.type === 'traitorAccuse') return this.castTraitorAccuse(s, cmd.targetId);
+    if (cmd.type === 'chaosLure') return this.castChaosLure(s, cmd.targetRoomId);
+    if (cmd.type === 'chaosSiphon') return this.castChaosSiphon(s, cmd.targetRoomId);
 
     if (s.state !== 'sleeping' || s.roomId === null) {
       return { ok: false, reason: '請先進入宿舍上床關門' };
@@ -702,10 +790,10 @@ export class GameEngine {
     if (cmd.type === 'upgradeBed') return this.upgradeBed(s, room);
     if (cmd.type === 'upgradeDoor') return this.upgradeDoor(s, room);
     if (cmd.type === 'repairDoor') return this.activateDoorRepair(s, room);
-    if (cmd.type === 'build') return this.buildAt(s, room, cmd.tx, cmd.ty, cmd.bType);
-    if (cmd.type === 'upgradeBuilding') return this.upgradeBuilding(s, room, cmd.tx, cmd.ty);
-    if (cmd.type === 'setTurretBranch') return this.setTurretBranch(s, room, cmd.tx, cmd.ty, cmd.branch);
-    if (cmd.type === 'sellBuilding') return this.sellBuilding(s, room, cmd.tx, cmd.ty);
+    if (cmd.type === 'build') return this.buildAt(s, room, Math.floor(Number(cmd.tx)), Math.floor(Number(cmd.ty)), cmd.bType);
+    if (cmd.type === 'upgradeBuilding') return this.upgradeBuilding(s, room, Math.floor(Number(cmd.tx)), Math.floor(Number(cmd.ty)));
+    if (cmd.type === 'setTurretBranch') return this.setTurretBranch(s, room, Math.floor(Number(cmd.tx)), Math.floor(Number(cmd.ty)), cmd.branch);
+    if (cmd.type === 'sellBuilding') return this.sellBuilding(s, room, Math.floor(Number(cmd.tx)), Math.floor(Number(cmd.ty)));
     if (cmd.type === 'rollMysteryBox') return this.rollMysteryBox(s, room);
 
     return { ok: false };
@@ -756,6 +844,12 @@ export class GameEngine {
 
   activateDoorRepair(s, room) {
     if (room.doorBroken) return { ok: false, reason: '房門已被摧毀' };
+    if (this.modeState?.kind === 'traitor' && this.modeState.blackoutTimer > 0 && s.id !== this.modeState.traitorId) {
+      return { ok: false, reason: '血月斷電中，無法緊急維修！' };
+    }
+    if ((room.repairJamTimer || 0) > 0) {
+      return { ok: false, reason: `電力被竊取，維修癱瘓（${Math.ceil(room.repairJamTimer)}s）` };
+    }
     if (s.repairCd > 0) return { ok: false, reason: '維修冷卻中' };
     s.repairCd = SKILL_REPAIR_CD;
     room.repairBurstTimer = 4.0;
@@ -764,6 +858,9 @@ export class GameEngine {
   }
 
   buildAt(s, room, tx, ty, bType) {
+    if (!Number.isInteger(tx) || !Number.isInteger(ty) || typeof bType !== 'string') {
+      return { ok: false, reason: '無效座標或建築類型' };
+    }
     if (!isTileInRoom(room, tx, ty)) {
       return { ok: false, reason: '只能在自己宿舍地板上建造' };
     }
@@ -1004,10 +1101,12 @@ export class GameEngine {
     const box = Object.values(room.buildings).find(b => b.type === 'mystery_box');
     if (!box) return { ok: false, reason: '房內沒有神秘魔盒' };
     if (room.mysteryCd > 0) return { ok: false, reason: `魔盒冷卻中（${Math.ceil(room.mysteryCd)}s）` };
-    if (!this.spendResources(s, MYSTERY_BOX_COST, 0)) {
-      return { ok: false, reason: `需要 ${MYSTERY_BOX_COST} 金開啟魔盒` };
+    const boxCost = this.modeConfig.mysteryBoxCost ?? MYSTERY_BOX_COST;
+    const boxCd = MYSTERY_BOX_CD * (this.modeConfig.mysteryBoxCdMult ?? 1.0);
+    if (!this.spendResources(s, boxCost, 0)) {
+      return { ok: false, reason: `需要 ${boxCost} 金開啟魔盒` };
     }
-    room.mysteryCd = MYSTERY_BOX_CD;
+    room.mysteryCd = boxCd;
 
     const myBed = this.getSleeperBed(room, s.id) || room.beds[0];
     const bc = tileCenter(box.tx, box.ty);
@@ -1443,7 +1542,8 @@ export class GameEngine {
 
   grantHunterXp(amount, h = this.hunter) {
     if (!h) return;
-    const scaled = Math.round(amount * (1 + Math.min(0.60, h.buffs.hourglass * 0.12)));
+    const modeXpMult = this.gameMode === 'blitz_box' ? 2.0 : 1.0;
+    const scaled = Math.round(amount * modeXpMult * (1 + Math.min(0.60, h.buffs.hourglass * 0.12)));
     h.xp += scaled;
     while (h.xp >= h.xpNext) {
       h.xp -= h.xpNext;
@@ -1533,6 +1633,9 @@ export class GameEngine {
       }
     }
 
+    // 1b. Special mode timers & events (Traitor / Chaos Royale)
+    this.updateModeMechanics(dt);
+
     // 2. Pending 倀鬼 spawns
     for (let i = this.pendingMinions.length - 1; i >= 0; i--) {
       const pm = this.pendingMinions[i];
@@ -1609,7 +1712,13 @@ export class GameEngine {
         const room = this.getRoom(s.roomId);
         if (!room) break;
 
-        const mult = room.hasGrave ? 1.20 : 1.0;
+        let mult = room.hasGrave ? 1.20 : 1.0;
+        if (this.modeConfig.econMult) mult *= this.modeConfig.econMult;
+        if (this.modeState?.kind === 'chaos_royale') {
+          if (this.modeState.bountyRoomId === room.id) mult *= 1.30;
+          if (this.modeState.activeEvent?.id === 'econ_surge') mult *= 3.0;
+        }
+        const powerMult = (this.modeConfig.econMult || 1.0) * (this.modeState?.activeEvent?.id === 'econ_surge' ? 2.0 : 1.0);
         const myBed = this.getSleeperBed(room, s.id) || room.beds[0];
         const bedGold = Math.ceil(BED_LEVELS[myBed.bedLv].gps * mult);
 
@@ -1632,7 +1741,7 @@ export class GameEngine {
           const consoles = [];
           for (const b of Object.values(room.buildings)) {
             if (b.type === 'console') {
-              const pAmt = CONSOLE_LEVELS[b.lv].pps;
+              const pAmt = Math.ceil(CONSOLE_LEVELS[b.lv].pps * powerMult);
               pps += pAmt;
               consoles.push([b.tx, b.ty, pAmt]);
             } else if (b.type === 'mine') {
@@ -1718,6 +1827,7 @@ export class GameEngine {
       if (room.coilCd > 0) room.coilCd = Math.max(0, room.coilCd - dt);
       if (room.mysteryCd > 0) room.mysteryCd = Math.max(0, room.mysteryCd - dt);
       if (room.overdriveTimer > 0) room.overdriveTimer = Math.max(0, room.overdriveTimer - dt);
+      if ((room.repairJamTimer || 0) > 0) room.repairJamTimer = Math.max(0, room.repairJamTimer - dt);
       if (room.repairBurstTimer > 0) {
         room.repairBurstTimer = Math.max(0, room.repairBurstTimer - dt);
         if (!room.doorBroken && room.doorHp < room.doorMaxHp) {
@@ -1831,8 +1941,10 @@ export class GameEngine {
           if (b.fireCd <= 0) {
             const hasDreadHunter = this.hunters.some(h => h.alive && !h.locked && h.lv >= 9 && dist(bc.x, bc.y, h.x, h.y) <= 4.5 * TILE_SIZE);
             const dreadSlow = hasDreadHunter ? 0.80 : 1.0;
-            b.fireCd = tSpec.rate / Math.max(0.4, speedMult * dreadSlow);
-            const effDmg = Math.max(1, Math.floor(tSpec.dmg * (owner.dmgMult ?? 1)));
+            const blackoutSlow = (this.modeState?.kind === 'traitor' && this.modeState.blackoutTimer > 0 && owner.id !== this.modeState.traitorId) ? 0.45 : 1.0;
+            b.fireCd = tSpec.rate / Math.max(0.25, speedMult * dreadSlow * blackoutSlow);
+            const traitorExposedNerf = (this.modeState?.kind === 'traitor' && this.modeState.exposed && owner.id === this.modeState.traitorId) ? 0.5 : 1.0;
+            const effDmg = Math.max(1, Math.floor(tSpec.dmg * (owner.dmgMult ?? 1) * traitorExposedNerf));
             const shotCount = tSpec.shots || 1;
             for (let si = 0; si < shotCount; si++) {
               const tgt = targetsInRange[si % targetsInRange.length];
@@ -2371,6 +2483,29 @@ export class GameEngine {
       }
       this.syncRoomMeta(room);
 
+      // Blitz Box mode: grant a free Lv.1 Mystery Box right beside the bed!
+      if (this.gameMode === 'blitz_box') {
+        const hasBox = Object.values(room.buildings).some(b => b.type === 'mystery_box');
+        if (!hasBox) {
+          const freeTiles = getRoomInteriorTiles(room).filter(t => !this.isBedTile(room, t.tx, t.ty) && !room.buildings[`${t.tx},${t.ty}`]);
+          if (freeTiles.length > 0) {
+            freeTiles.sort((a, b) => Math.hypot(a.tx - chosenBed.tx, a.ty - chosenBed.ty) - Math.hypot(b.tx - chosenBed.tx, b.ty - chosenBed.ty));
+            const spot = freeTiles[0];
+            room.buildings[`${spot.tx},${spot.ty}`] = {
+              id: this.nextBldId++,
+              type: 'mystery_box',
+              lv: 1,
+              tx: spot.tx,
+              ty: spot.ty,
+              angle: 0,
+              fireCd: 0,
+              stunTimer: 0,
+            };
+            this.pushEvent('blitzFreeBox', { roomId: room.id, tx: spot.tx, ty: spot.ty, name: s.name });
+          }
+        }
+      }
+
       // Claim any pre-spawned abandoned fixtures inside the room!
       let inherited = 0;
       for (const b of Object.values(room.buildings)) {
@@ -2671,9 +2806,29 @@ export class GameEngine {
       xpGained: HUNTER_XP_KILL,
     });
 
+    const living = this.sleepers.filter(x => x.alive);
+    // Chaos Royale: Last sleeper standing immediately wins the crown!
+    if (this.gameMode === 'chaos_royale' && living.length === 1 && this.sleepers.length > 1) {
+      this.phase = 'ended';
+      this.winner = 'sleepers';
+      this.winReason = `🏆 宿管大亂鬥冠軍：${living[0].name} 成為最後唯一的倖存者！`;
+      this.pushEvent('chaosWinner', { sleeperId: living[0].id, name: living[0].name });
+      return;
+    }
+    // Traitor Mode: if all loyal sleepers are eliminated, Traitor + Hunter win!
+    if (this.gameMode === 'traitor' && this.modeState) {
+      const livingLoyal = living.filter(x => x.id !== this.modeState.traitorId);
+      if (livingLoyal.length === 0) {
+        this.phase = 'ended';
+        this.winner = 'hunter';
+        const tr = this.getSleeper(this.modeState.traitorId);
+        this.winReason = `🩸 血月降臨！內鬼「${tr ? tr.name : '未知'}」與獵夢者聯手吞噬了所有忠誠宿友！`;
+        this.pushEvent('hunterWin', { name: tr ? tr.name : '血月內鬼' });
+        return;
+      }
+    }
     // Hunter wins ONLY when zero sleepers remain alive on the field!
-    const remaining = this.sleepers.filter(x => x.alive).length;
-    if (remaining === 0) {
+    if (living.length === 0) {
       this.phase = 'ended';
       this.winner = 'hunter';
       const winName = this.hunters.length > 1 ? this.hunters.map(x => x.name).join(' & ') : (kh ? kh.name : this.hunter.name);
@@ -3007,8 +3162,16 @@ export class GameEngine {
           // In Duo Hunter mode, prefer splitting targets from partner hunter unless finishing a low-HP door
           const partnerOnRoom = this.hunters.some(o => o.id !== h.id && o.alive && o.aiTargetRoomId === r.id);
           const splitPenalty = (partnerOnRoom && hpRatio > 0.45) ? 420 : 0;
+          let modeBias = 0;
+          if (this.modeState?.kind === 'chaos_royale') {
+            if (this.modeState.lureTimer > 0 && this.modeState.lureRoomId === r.id) modeBias -= 1800;
+            else if (this.modeState.bountyRoomId === r.id) modeBias -= 520;
+          } else if (this.modeState?.kind === 'traitor') {
+            if (this.modeState.lureTimer > 0 && this.modeState.lureRoomId === r.id) modeBias -= 1600;
+            if (!this.modeState.exposed && r.ownerId === this.modeState.traitorId) modeBias += 1400;
+          }
           const jitter = (Math.random() - 0.5) * (isHardH ? 90 : 180);
-          return travel * 0.65 + toughness + cdPenalty + finishBonus + splitPenalty + jitter;
+          return travel * 0.65 + toughness + cdPenalty + finishBonus + splitPenalty + modeBias + jitter;
         };
         occupied.sort((a, b) => scoreRoom(a) - scoreRoom(b));
         targetRoom = occupied[0];
@@ -3058,6 +3221,448 @@ export class GameEngine {
     }
   }
 
+
+  // ---- Special Mode Mechanics (Traitor / Chaos Royale / Blitz Box) ----
+  updateModeMechanics(dt) {
+    if (!this.modeState || this.phase === 'ended') return;
+    const ms = this.modeState;
+
+    if (ms.kind === 'traitor') {
+      if (ms.blackoutTimer > 0) ms.blackoutTimer = Math.max(0, ms.blackoutTimer - dt);
+      if (ms.feedCd > 0) ms.feedCd = Math.max(0, ms.feedCd - dt);
+      if (ms.blackoutCd > 0) ms.blackoutCd = Math.max(0, ms.blackoutCd - dt);
+      if (ms.lureTimer > 0) {
+        ms.lureTimer = Math.max(0, ms.lureTimer - dt);
+        if (ms.lureTimer <= 0) ms.lureRoomId = null;
+      }
+      for (const pid of Object.keys(ms.accuseCdByPlayer)) {
+        ms.accuseCdByPlayer[pid] -= dt;
+        if (ms.accuseCdByPlayer[pid] <= 0) delete ms.accuseCdByPlayer[pid];
+      }
+      if (this.phase === 'hunt') {
+        ms.aiActionCd -= dt;
+        if (ms.aiActionCd <= 0) {
+          ms.aiActionCd = 8 + Math.random() * 6;
+          const traitor = this.getSleeper(ms.traitorId);
+          if (traitor && traitor.alive && traitor.isAI && !ms.awakened) {
+            if ((this.elapsed >= TRAITOR_AWAKEN_TIME + 20 || ms.exposed) && Math.random() < 0.65) {
+              this.castTraitorAwaken(traitor);
+            } else if (ms.blackoutCd <= 0 && (traitor.power >= 25 || traitor.gold >= 50) && Math.random() < 0.55) {
+              this.castTraitorBlackout(traitor);
+            } else if (ms.feedCd <= 0 && traitor.gold >= 40) {
+              this.castTraitorFeed(traitor, null);
+            }
+          }
+          // AI loyal sleepers occasionally cast suspicion votes after sabotages
+          if (!ms.exposed && !ms.awakened && this.elapsed > 45 && Math.random() < 0.35) {
+            const aiLoyal = this.sleepers.filter(s => s.alive && s.isAI && s.id !== ms.traitorId && !ms.accuseCdByPlayer[s.id]);
+            if (aiLoyal.length > 0) {
+              const voter = aiLoyal[Math.floor(Math.random() * aiLoyal.length)];
+              const living = this.sleepers.filter(s => s.alive && s.id !== voter.id);
+              if (living.length > 0) {
+                const suspect = (Math.random() < 0.58 && traitor && traitor.alive) ? traitor : living[Math.floor(Math.random() * living.length)];
+                this.castTraitorAccuse(voter, suspect.id);
+              }
+            }
+          }
+        }
+      }
+    } else if (ms.kind === 'chaos_royale') {
+      if (ms.lureTimer > 0) {
+        ms.lureTimer = Math.max(0, ms.lureTimer - dt);
+        if (ms.lureTimer <= 0) { ms.lureRoomId = null; ms.lureByName = ''; }
+      }
+      if (ms.activeEvent) {
+        ms.activeEvent.ttl -= dt;
+        if (ms.activeEvent.ttl <= 0) ms.activeEvent = null;
+      }
+      for (const pid of Object.keys(ms.lureCdByPlayer)) {
+        ms.lureCdByPlayer[pid] -= dt;
+        if (ms.lureCdByPlayer[pid] <= 0) delete ms.lureCdByPlayer[pid];
+      }
+      for (const pid of Object.keys(ms.siphonCdByPlayer)) {
+        ms.siphonCdByPlayer[pid] -= dt;
+        if (ms.siphonCdByPlayer[pid] <= 0) delete ms.siphonCdByPlayer[pid];
+      }
+      if (this.phase === 'hunt') {
+        ms.bountyTimer -= dt;
+        if (ms.bountyTimer <= 0) {
+          ms.bountyTimer = CHAOS_BOUNTY_INTERVAL;
+          const sleeping = this.sleepers.filter(s => s.alive && s.state === 'sleeping' && s.roomId !== null);
+          if (sleeping.length > 0) {
+            sleeping.sort((a, b) => (b.gold + b.power * 3) - (a.gold + a.power * 3));
+            const top = sleeping[0];
+            ms.bountyRoomId = top.roomId;
+            const room = this.getRoom(top.roomId);
+            this.pushEvent('chaosBounty', {
+              roomId: top.roomId,
+              roomName: room ? room.name : '',
+              ownerName: top.name,
+            });
+          }
+        }
+        ms.rouletteTimer -= dt;
+        if (ms.rouletteTimer <= 0) {
+          ms.rouletteTimer = CHAOS_ROULETTE_INTERVAL;
+          this.triggerChaosRoulette();
+        }
+        ms.aiChaosCd -= dt;
+        if (ms.aiChaosCd <= 0) {
+          ms.aiChaosCd = 9 + Math.random() * 6;
+          const aiSleepers = this.sleepers.filter(s => s.alive && s.isAI && s.state === 'sleeping');
+          if (aiSleepers.length > 0) {
+            const actor = aiSleepers[Math.floor(Math.random() * aiSleepers.length)];
+            if (actor.gold >= CHAOS_LURE_COST_GOLD + 40 && !ms.lureCdByPlayer[actor.id] && Math.random() < 0.55) {
+              this.castChaosLure(actor, null);
+            } else if (actor.power >= CHAOS_SIPHON_COST_POWER + 20 && !ms.siphonCdByPlayer[actor.id]) {
+              this.castChaosSiphon(actor, null);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  castTraitorFeed(s, targetRoomId = null) {
+    if (!this.modeState || this.modeState.kind !== 'traitor') return { ok: false, reason: '非血月內鬼模式' };
+    if (s.id !== this.modeState.traitorId) return { ok: false, reason: '僅內鬼可使用此暗殺技' };
+    if (this.phase !== 'hunt') return { ok: false, reason: '獵夢者尚未出動' };
+    if (this.modeState.feedCd > 0) return { ok: false, reason: `飼鬼冷卻中（${Math.ceil(this.modeState.feedCd)}s）` };
+    if (!this.spendResources(s, 40, 0)) return { ok: false, reason: '需要 40 金幣暗中飼鬼' };
+
+    this.modeState.feedCd = TRAITOR_FEED_CD;
+    const h = this.getLivingHunters()[0];
+    if (h) {
+      this.grantHunterXp(95, h);
+      h.frenzyTimer = Math.max(h.frenzyTimer, 5.0);
+    }
+    // Redirect hunter to chosen or richest loyal room
+    let chosenRoom = targetRoomId != null ? this.getRoom(Number(targetRoomId)) : null;
+    if (!chosenRoom || !this.roomHasLivingOwner(chosenRoom) || chosenRoom.ownerId === s.id) {
+      const rivals = this.sleepers.filter(x => x.alive && x.id !== s.id && x.roomId !== null);
+      rivals.sort((a, b) => (b.gold + b.power * 2) - (a.gold + a.power * 2));
+      if (rivals.length > 0) chosenRoom = this.getRoom(rivals[0].roomId);
+    }
+    if (chosenRoom) {
+      this.modeState.lureRoomId = chosenRoom.id;
+      this.modeState.lureTimer = 12.0;
+      if (h) { h.aiTargetRoomId = chosenRoom.id; h.aiPath = []; h.aiDoorTimer = 0; }
+    }
+    if (!this.modeState.exposed) this.addResources(s, 60, 0);
+    this.pushEvent('traitorSabotage', {
+      kind: 'feed',
+      roomId: chosenRoom ? chosenRoom.id : null,
+      roomName: chosenRoom ? chosenRoom.name : '',
+      msg: '🩸 有人暗中向獵夢者獻祭！獵夢者獲得經驗與狂暴加速！',
+    });
+    return { ok: true };
+  }
+
+  castTraitorBlackout(s) {
+    if (!this.modeState || this.modeState.kind !== 'traitor') return { ok: false, reason: '非血月內鬼模式' };
+    if (s.id !== this.modeState.traitorId) return { ok: false, reason: '僅內鬼可使用此暗殺技' };
+    if (this.phase !== 'hunt') return { ok: false, reason: '獵夢者尚未出動' };
+    if (this.modeState.blackoutCd > 0) return { ok: false, reason: `拉閘斷電冷卻中（${Math.ceil(this.modeState.blackoutCd)}s）` };
+    if (!this.spendResources(s, 0, 25) && !this.spendResources(s, 50, 0)) {
+      return { ok: false, reason: '需要 25 電力或 50 金幣拉閘斷電' };
+    }
+    this.modeState.blackoutCd = TRAITOR_BLACKOUT_CD;
+    this.modeState.blackoutTimer = 6.0;
+    this.pushEvent('traitorSabotage', {
+      kind: 'blackout',
+      msg: '⚡ 血月拉閘斷電！全場忠誠宿舍炮台攻速暴跌 55% 且無法維修（6秒）！',
+    });
+    return { ok: true };
+  }
+
+  castTraitorAwaken(s) {
+    if (!this.modeState || this.modeState.kind !== 'traitor') return { ok: false, reason: '非血月內鬼模式' };
+    if (s.id !== this.modeState.traitorId) return { ok: false, reason: '僅內鬼可血月現形' };
+    if (this.modeState.awakened) return { ok: false, reason: '已經血月現形' };
+    if (!this.modeState.exposed && this.elapsed < TRAITOR_AWAKEN_TIME) {
+      return { ok: false, reason: `血月現形尚未解鎖（剩餘 ${Math.ceil(TRAITOR_AWAKEN_TIME - this.elapsed)}s）` };
+    }
+    this.modeState.awakened = true;
+    this.modeState.exposed = true;
+    // Remove traitor from sleeper bed and spawn as a full second Hunter!
+    if (s.roomId !== null) {
+      const r = this.getRoom(s.roomId);
+      if (r) {
+        for (const b of r.beds) if (b.ownerId === s.id) b.ownerId = null;
+        this.syncRoomMeta(r);
+      }
+    }
+    const spawnPos = this.findNearestWalkablePos(s.x, s.y, 'hunter');
+    s.alive = false;
+    s.state = 'awakened';
+
+    const refLv = Math.max(3, this.hunter ? this.hunter.lv : 3);
+    const spec = getHunterLevelSpec(refLv);
+    const newHunter = {
+      id: s.id,
+      name: `${s.name}·血月叛徒`,
+      isAI: s.isAI,
+      aiDifficulty: 'hard',
+      spawnIdx: 0,
+      alive: true,
+      locked: false,
+      x: spawnPos.x,
+      y: spawnPos.y,
+      facing: s.facing || Math.PI / 2,
+      lv: refLv,
+      xp: 0,
+      xpNext: spec.xpNext,
+      hp: spec.maxHp,
+      maxHp: spec.maxHp,
+      atk: spec.atk,
+      speed: spec.speed,
+      buffs: {
+        axe: 1, amulet: 0, armor: 1, hourglass: 0, boots: 1,
+        vamp_fang: 0, iron_cloak: 0, corrode_claw: 0, soul_lantern: 0, blink_charm: 0, thunder_core: 0,
+      },
+      atkCd: 0, hitCount: 0, lastDamageTime: -99,
+      frenzyTimer: 4.0, frenzyCd: 0, shockCd: 0, shadowTimer: 0, shadowCd: 0,
+      siphonTimer: 0, siphonCd: 0, cloneCd: 0,
+      stunTimer: 0, rootTimer: 0, slowTimer: 0, noHealTimer: 0,
+      healing: false, healTickTimer: 0, kills: 0,
+      inputDx: 0, inputDy: 0, moveTarget: null,
+      aiMode: 'hunt', aiTargetRoomId: null, aiPath: [], aiThinkCd: 0.4,
+      aiDoorTimer: 0, aiDoorStartHp: 0, aiRoomCooldowns: {},
+    };
+    this.hunters.push(newHunter);
+    this.pushEvent('traitorAwaken', {
+      traitorId: s.id,
+      name: s.name,
+      lv: refLv,
+      x: newHunter.x,
+      y: newHunter.y,
+    });
+    return { ok: true };
+  }
+
+  castTraitorAccuse(s, targetId) {
+    if (!this.modeState || this.modeState.kind !== 'traitor') return { ok: false, reason: '非血月內鬼模式' };
+    if (this.modeState.exposed || this.modeState.awakened) return { ok: false, reason: '內鬼身分已揭露' };
+    if (s.id === this.modeState.traitorId) return { ok: false, reason: '內鬼無法發起公審投票' };
+    if ((this.modeState.accuseCdByPlayer[s.id] || 0) > 0) {
+      return { ok: false, reason: `投票冷卻中（${Math.ceil(this.modeState.accuseCdByPlayer[s.id])}s）` };
+    }
+    const target = this.getSleeper(targetId);
+    if (!target || !target.alive || target.id === s.id) return { ok: false, reason: '無效舉報對象' };
+
+    this.modeState.votes[s.id] = target.id;
+    this.modeState.accuseCdByPlayer[s.id] = TRAITOR_ACCUSE_CD;
+
+    // Tally votes
+    const counts = {};
+    for (const tid of Object.values(this.modeState.votes)) {
+      counts[tid] = (counts[tid] || 0) + 1;
+    }
+    const livingLoyal = this.sleepers.filter(x => x.alive && x.id !== this.modeState.traitorId).length;
+    const needed = Math.max(2, Math.ceil(livingLoyal * 0.5));
+    const currentVotes = counts[target.id] || 0;
+
+    this.pushEvent('traitorVote', {
+      voterName: s.name,
+      targetId: target.id,
+      targetName: target.name,
+      votes: currentVotes,
+      needed,
+    });
+
+    if (currentVotes >= needed) {
+      this.modeState.votes = {};
+      if (target.id === this.modeState.traitorId) {
+        this.modeState.exposed = true;
+        for (const loyal of this.sleepers) {
+          if (loyal.alive && loyal.id !== target.id) this.addResources(loyal, 120, 0);
+        }
+        this.pushEvent('traitorExposed', {
+          traitorId: target.id,
+          name: target.name,
+          msg: `🔍 公審成功！「${target.name}」就是血月內鬼！全體忠誠宿友獲得 120 金懸賞！`,
+        });
+      } else {
+        // False accusation penalty!
+        this.spendResources(s, Math.floor(s.gold * 0.35), 0);
+        const h = this.getLivingHunters()[0];
+        if (h) this.grantHunterXp(80, h);
+        this.pushEvent('traitorFalseVote', {
+          targetName: target.name,
+          msg: `❌ 冤枉好人！「${target.name}」是清白的，獵夢者趁亂吸收了 80 經驗！`,
+        });
+      }
+    }
+    return { ok: true };
+  }
+
+  triggerChaosRoulette() {
+    if (!this.modeState || this.modeState.kind !== 'chaos_royale') return;
+    const pool = [
+      { id: 'econ_surge', name: '狂暴印鈔', desc: '全場金幣 ×3、電力 ×2，持續 12 秒！', dur: 12 },
+      { id: 'robin_hood', name: '劫富濟貧', desc: '最富宿友 30% 金幣空投給最窮宿友！', dur: 6 },
+      { id: 'blood_frenzy', name: '宿管暴走', desc: '獵夢者全屬性狂暴加速 10 秒！', dur: 10 },
+      { id: 'half_door', name: '裝修補貼', desc: '全體倖存宿友立即獲得 150 金裝修補貼！', dur: 6 },
+      { id: 'freeze_hunter', name: '宿舍停暖', desc: '獵夢者遭到極寒冰封定身 5 秒！', dur: 5 },
+      { id: 'phantom_raid', name: '幽靈空降', desc: '走廊召喚 1 隻獵夢者分身虛影突襲！', dur: 10 },
+    ];
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    this.modeState.activeEvent = { id: pick.id, name: pick.name, desc: pick.desc, ttl: pick.dur };
+
+    const living = this.sleepers.filter(s => s.alive);
+    if (pick.id === 'robin_hood' && living.length >= 2) {
+      living.sort((a, b) => b.gold - a.gold);
+      const rich = living[0], poor = living[living.length - 1];
+      const amt = Math.min(500, Math.floor(rich.gold * 0.30));
+      if (amt > 0) {
+        this.spendResources(rich, amt, 0);
+        this.addResources(poor, amt, 0);
+      }
+    } else if (pick.id === 'blood_frenzy') {
+      for (const h of this.getLivingHunters()) h.frenzyTimer = Math.max(h.frenzyTimer, 10.0);
+    } else if (pick.id === 'half_door') {
+      for (const s of living) this.addResources(s, 150, 0);
+    } else if (pick.id === 'freeze_hunter') {
+      for (const h of this.getLivingHunters()) h.rootTimer = Math.max(h.rootTimer, 5.0);
+    } else if (pick.id === 'phantom_raid') {
+      const h = this.getLivingHunters()[0];
+      if (h) {
+        const maxHp = Math.max(80, Math.round(h.maxHp * 0.32));
+        this.clones.push({
+          id: `clone_${this.nextCloneId++}`,
+          name: '混沌虛影',
+          lv: h.lv, x: h.x, y: h.y, facing: 0,
+          hp: maxHp, maxHp, atk: Math.max(12, Math.round(h.atk * 0.35)),
+          speed: Math.max(100, Math.round(h.speed * 0.85)),
+          ttl: 14, maxTtl: 14, atkCd: 0, aiTargetRoomId: null, aiPath: [], aiThinkCd: 0,
+          combatLog: new Map(),
+        });
+      }
+    }
+    this.pushEvent('chaosRoulette', { id: pick.id, name: pick.name, desc: pick.desc });
+  }
+
+  castChaosLure(s, targetRoomId = null) {
+    if (!this.modeState || this.modeState.kind !== 'chaos_royale') return { ok: false, reason: '非宿管大亂鬥模式' };
+    if (this.phase !== 'hunt') return { ok: false, reason: '獵夢者尚未出動' };
+    if ((this.modeState.lureCdByPlayer[s.id] || 0) > 0) {
+      return { ok: false, reason: `引鬼符冷卻中（${Math.ceil(this.modeState.lureCdByPlayer[s.id])}s）` };
+    }
+    let targetRoom = targetRoomId != null ? this.getRoom(Number(targetRoomId)) : null;
+    if (!targetRoom || !this.roomHasLivingOwner(targetRoom) || targetRoom.id === s.roomId) {
+      const rivals = this.sleepers.filter(x => x.alive && x.id !== s.id && x.roomId !== null);
+      rivals.sort((a, b) => (b.gold + b.power * 2) - (a.gold + a.power * 2));
+      if (rivals.length > 0) targetRoom = this.getRoom(rivals[0].roomId);
+    }
+    if (!targetRoom) return { ok: false, reason: '沒有可引導的對手房間' };
+    if (!this.spendResources(s, CHAOS_LURE_COST_GOLD, 0)) {
+      return { ok: false, reason: `需要 ${CHAOS_LURE_COST_GOLD} 金幣施放引鬼符` };
+    }
+    this.modeState.lureCdByPlayer[s.id] = CHAOS_LURE_CD;
+    this.modeState.lureRoomId = targetRoom.id;
+    this.modeState.lureTimer = 14.0;
+    this.modeState.lureByName = s.name;
+    for (const h of this.getLivingHunters()) {
+      h.aiTargetRoomId = targetRoom.id;
+      h.aiPath = [];
+      h.aiDoorTimer = 0;
+    }
+    this.pushEvent('chaosLure', {
+      casterName: s.name,
+      roomId: targetRoom.id,
+      roomName: targetRoom.name,
+    });
+    return { ok: true };
+  }
+
+  castChaosSiphon(s, targetRoomId = null) {
+    if (!this.modeState || this.modeState.kind !== 'chaos_royale') return { ok: false, reason: '非宿管大亂鬥模式' };
+    if (this.phase !== 'hunt') return { ok: false, reason: '獵夢者尚未出動' };
+    if ((this.modeState.siphonCdByPlayer[s.id] || 0) > 0) {
+      return { ok: false, reason: `偷電賊冷卻中（${Math.ceil(this.modeState.siphonCdByPlayer[s.id])}s）` };
+    }
+    let victim = null;
+    if (targetRoomId != null) {
+      const r = this.getRoom(Number(targetRoomId));
+      if (r && r.id !== s.roomId) victim = this.getRoomPrimaryOwner(r);
+    }
+    if (!victim) {
+      const rivals = this.sleepers.filter(x => x.alive && x.id !== s.id);
+      rivals.sort((a, b) => b.gold - a.gold);
+      victim = rivals[0] || null;
+    }
+    if (!victim) return { ok: false, reason: '沒有可竊取的對手' };
+    if (!this.spendResources(s, 0, CHAOS_SIPHON_COST_POWER)) {
+      return { ok: false, reason: `需要 ${CHAOS_SIPHON_COST_POWER} 電力施放偷電賊` };
+    }
+    this.modeState.siphonCdByPlayer[s.id] = CHAOS_SIPHON_CD;
+    const stolen = clamp(Math.floor(victim.gold * 0.20), 25, 400);
+    const actual = Math.min(victim.gold, stolen);
+    if (actual > 0) {
+      this.spendResources(victim, actual, 0);
+      this.addResources(s, actual, 0);
+    }
+    const vRoom = victim.roomId !== null ? this.getRoom(victim.roomId) : null;
+    if (vRoom) vRoom.repairJamTimer = 8.0;
+    this.pushEvent('chaosSiphon', {
+      casterName: s.name,
+      victimName: victim.name,
+      roomId: vRoom ? vRoom.id : null,
+      stolen: actual,
+    });
+    return { ok: true };
+  }
+
+  serializeModeState(viewerId = null) {
+    if (!this.modeState) return null;
+    const ms = this.modeState;
+    if (ms.kind === 'traitor') {
+      const reveal = ms.exposed || ms.awakened || this.phase === 'ended' || (viewerId != null && viewerId === ms.traitorId);
+      const voteCounts = {};
+      for (const tid of Object.values(ms.votes)) voteCounts[tid] = (voteCounts[tid] || 0) + 1;
+      return {
+        kind: 'traitor',
+        isMeTraitor: viewerId != null && viewerId === ms.traitorId,
+        traitorId: reveal ? ms.traitorId : null,
+        exposed: ms.exposed,
+        awakened: ms.awakened,
+        blackoutTimer: Math.round(ms.blackoutTimer * 10) / 10,
+        feedCd: Math.round(ms.feedCd * 10) / 10,
+        blackoutCd: Math.round(ms.blackoutCd * 10) / 10,
+        awakenRemain: Math.max(0, Math.ceil(ms.awakenUnlockAt - this.elapsed)),
+        lureRoomId: ms.lureTimer > 0 ? ms.lureRoomId : null,
+        voteCounts,
+        myAccuseCd: viewerId ? Math.round((ms.accuseCdByPlayer[viewerId] || 0) * 10) / 10 : 0,
+      };
+    }
+    if (ms.kind === 'chaos_royale') {
+      return {
+        kind: 'chaos_royale',
+        bountyRoomId: ms.bountyRoomId,
+        rouletteRemain: Math.max(0, Math.ceil(ms.rouletteTimer)),
+        activeEvent: ms.activeEvent ? {
+          id: ms.activeEvent.id,
+          name: ms.activeEvent.name,
+          desc: ms.activeEvent.desc,
+          ttl: Math.ceil(ms.activeEvent.ttl),
+        } : null,
+        lureRoomId: ms.lureTimer > 0 ? ms.lureRoomId : null,
+        lureTimer: Math.round(ms.lureTimer * 10) / 10,
+        lureByName: ms.lureByName || '',
+        myLureCd: viewerId ? Math.round((ms.lureCdByPlayer[viewerId] || 0) * 10) / 10 : 0,
+        mySiphonCd: viewerId ? Math.round((ms.siphonCdByPlayer[viewerId] || 0) * 10) / 10 : 0,
+      };
+    }
+    if (ms.kind === 'blitz_box') {
+      return {
+        kind: 'blitz_box',
+        econMult: ms.econMult,
+        mysteryBoxCost: ms.mysteryBoxCost,
+      };
+    }
+    return null;
+  }
+
   serializeHunter(h) {
     return {
       id: h.id,
@@ -3091,8 +3696,9 @@ export class GameEngine {
     };
   }
 
-  getSnapshot() {
+  getSnapshot(viewerId = null) {
     return {
+      modeState: this.serializeModeState(viewerId),
       gameMode: this.gameMode,
       aiDifficulty: this.aiDifficulty,
       elapsed: Math.round(this.elapsed * 10) / 10,

@@ -1,6 +1,19 @@
 import { GameEngine } from './shared/engine.js';
 import { GAME_MODES, normalizeGameMode } from './shared/constants.js';
 
+const MAX_WS_PAYLOAD_BYTES = 4096;
+const CMD_RATE_LIMIT_PER_SEC = 45;
+const MAX_CID_HISTORY = 64;
+const IDLE_EMPTY_SHUTDOWN_MS = 45000;
+const MODE_PREFIX = {
+  classic: 'P',
+  duo: 'D',
+  duo_hunter: 'H',
+  traitor: 'T',
+  chaos_royale: 'C',
+  blitz_box: 'B',
+};
+
 // Unbiased cryptographic random integer in [0, max) using rejection sampling
 function cryptoRandInt(max) {
   if (max <= 1) return 0;
@@ -23,7 +36,6 @@ async function drawTrueRandomHunter(seated) {
   crypto.getRandomValues(roundSalt);
   const enc = new TextEncoder();
 
-  // Independent 256-bit ticket per player
   const scored = [];
   for (const m of seated) {
     const personalBytes = new Uint8Array(32);
@@ -54,7 +66,7 @@ export class MatchmakerDO {
     this.state = state;
     this.env = env;
     this.gameMode = 'classic';
-    this.pools = []; // [{ id, slots: Array(maxSlots).fill(null) }]
+    this.pools = []; // [{ id, slots: Array(maxSlots).fill(null), starting: false }]
     this.nextPoolNum = 1;
   }
 
@@ -74,6 +86,7 @@ export class MatchmakerDO {
     }
 
     if (request.headers.get('Upgrade') !== 'websocket') {
+      this.cleanupPools(null);
       const activeCount = this.pools.reduce((sum, p) => sum + p.slots.filter(Boolean).length, 0);
       return new Response(JSON.stringify({
         gameMode: this.gameMode,
@@ -81,7 +94,10 @@ export class MatchmakerDO {
         pools: this.pools.length,
         players: activeCount,
       }), {
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Access-Control-Allow-Origin': '*',
+        },
       });
     }
 
@@ -94,16 +110,15 @@ export class MatchmakerDO {
     const [client, server] = Object.values(pair);
     server.accept();
 
-    // Clean any stale sockets & duplicate pids across all pools
     this.cleanupPools(pid);
 
-    // Always place incoming player into the first existing pool with an empty slot;
-    // only create a new pool when all existing pools are full.
-    let pool = this.pools.find(p => p.slots.some(s => s === null));
+    let pool = this.pools.find(p => !p.starting && p.slots.some(s => s === null));
     if (!pool) {
+      const prefix = MODE_PREFIX[this.gameMode] || 'P';
       pool = {
-        id: `${this.gameMode === 'duo' ? 'D' : (this.gameMode === 'duo_hunter' ? 'H' : 'P')}${this.nextPoolNum++}`,
+        id: `${prefix}${this.nextPoolNum++}`,
         slots: Array(maxSlots).fill(null),
+        starting: false,
       };
       this.pools.push(pool);
     }
@@ -113,7 +128,7 @@ export class MatchmakerDO {
       ws: server,
       id: pid,
       name,
-      ready: false, // Default NOT ready on entry
+      ready: false,
       hunterVote: null,
       seat: seatIdx,
       joinedAt: Date.now(),
@@ -128,16 +143,21 @@ export class MatchmakerDO {
     server.addEventListener('error', handleLeave);
     server.addEventListener('message', async (ev) => {
       try {
+        if (typeof ev.data !== 'string' || ev.data.length > MAX_WS_PAYLOAD_BYTES) return;
         const msg = JSON.parse(ev.data);
+        if (!msg || typeof msg !== 'object') return;
         if (msg.type === 'setReady') {
+          if (pool.starting) return;
           member.ready = !!msg.ready;
           this.broadcastPool(pool);
           await this.checkPoolStart(pool);
         } else if (msg.type === 'toggleReady') {
+          if (pool.starting) return;
           member.ready = !member.ready;
           this.broadcastPool(pool);
           await this.checkPoolStart(pool);
         } else if (msg.type === 'voteHunter' && modeCfg.allowHunterVote) {
+          if (pool.starting) return;
           const targetId = typeof msg.targetId === 'string' ? msg.targetId : null;
           if (!targetId || member.hunterVote === targetId) {
             member.hunterVote = null;
@@ -147,7 +167,7 @@ export class MatchmakerDO {
           }
           this.broadcastPool(pool);
         } else if (msg.type === 'ping') {
-          server.send(JSON.stringify({ type: 'pong' }));
+          server.send(JSON.stringify({ type: 'pong', t: msg.t ?? Date.now() }));
         }
       } catch {}
     });
@@ -159,6 +179,7 @@ export class MatchmakerDO {
   cleanupPools(duplicatePid = null) {
     for (let i = this.pools.length - 1; i >= 0; i--) {
       const pool = this.pools[i];
+      if (pool.starting) continue;
       let changed = false;
       for (let s = 0; s < pool.slots.length; s++) {
         const m = pool.slots[s];
@@ -195,8 +216,10 @@ export class MatchmakerDO {
       return;
     }
 
-    this.broadcastPool(pool);
-    await this.checkPoolStart(pool);
+    if (!pool.starting) {
+      this.broadcastPool(pool);
+      await this.checkPoolStart(pool);
+    }
   }
 
   broadcastPool(pool) {
@@ -237,7 +260,7 @@ export class MatchmakerDO {
   }
 
   async checkPoolStart(pool) {
-    if (!this.pools.includes(pool)) return;
+    if (pool.starting || !this.pools.includes(pool)) return;
 
     for (let s = 0; s < pool.slots.length; s++) {
       if (pool.slots[s] && pool.slots[s].ws.readyState !== 1) {
@@ -249,100 +272,114 @@ export class MatchmakerDO {
     if (seated.length < 2) return;
     if (!seated.every(m => m.ready)) return;
 
-    // All seated players (>= 2) are ready -> launch immediately!
-    const idx = this.pools.indexOf(pool);
-    if (idx !== -1) this.pools.splice(idx, 1);
+    // Atomic lock prevents race conditions during async CSPRNG & room /init
+    pool.starting = true;
 
-    const modeCfg = this.getModeConfig();
-    const roomId = crypto.randomUUID().slice(0, 12);
-    const hunterSpawnIdx = cryptoRandInt(4);
-    const secondSpawnOffset = 1 + cryptoRandInt(3);
-    const hunterSpawnIndices = [hunterSpawnIdx, (hunterSpawnIdx + secondSpawnOffset) % 4];
+    try {
+      const modeCfg = this.getModeConfig();
+      const roomId = crypto.randomUUID().slice(0, 12);
+      const hunterSpawnIdx = cryptoRandInt(4);
+      const secondSpawnOffset = 1 + cryptoRandInt(3);
+      const hunterSpawnIndices = [hunterSpawnIdx, (hunterSpawnIdx + secondSpawnOffset) % 4];
 
-    let humanPlayers = [];
-    let selectedByVote = false;
+      let humanPlayers = [];
+      let selectedByVote = false;
 
-    if (modeCfg.onlineAllHunters) {
-      // Duo Hunters: both seated players are Hunters spawning from distinct zones
-      const { shuffled } = await drawTrueRandomHunter(seated);
-      humanPlayers = shuffled.map((m) => ({
-        id: m.id,
-        name: m.name,
-        role: 'hunter',
-      }));
-    } else if (modeCfg.onlineAllSleepers) {
-      // Duo Co-op: both players are Sleepers cooperating against an AI Hunter
-      const { shuffled } = await drawTrueRandomHunter(seated);
-      humanPlayers = shuffled.map((m) => ({
-        id: m.id,
-        name: m.name,
-        role: 'sleeper',
-      }));
-    } else {
-      // Classic: prioritize Hunter vote if any seated player received votes; break ties or empty votes via CSPRNG
-      const validIds = new Set(seated.map(m => m.id));
-      const voteCounts = new Map();
-      for (const m of seated) {
-        if (m.hunterVote && validIds.has(m.hunterVote)) {
-          voteCounts.set(m.hunterVote, (voteCounts.get(m.hunterVote) || 0) + 1);
+      if (modeCfg.onlineAllHunters) {
+        const { shuffled } = await drawTrueRandomHunter(seated);
+        humanPlayers = shuffled.map((m) => ({
+          id: m.id,
+          name: m.name,
+          role: 'hunter',
+        }));
+      } else if (modeCfg.onlineAllSleepers) {
+        const { shuffled } = await drawTrueRandomHunter(seated);
+        humanPlayers = shuffled.map((m) => ({
+          id: m.id,
+          name: m.name,
+          role: 'sleeper',
+        }));
+      } else {
+        const validIds = new Set(seated.map(m => m.id));
+        const voteCounts = new Map();
+        for (const m of seated) {
+          if (m.hunterVote && validIds.has(m.hunterVote)) {
+            voteCounts.set(m.hunterVote, (voteCounts.get(m.hunterVote) || 0) + 1);
+          }
         }
-      }
-      let maxVotes = 0;
-      for (const cnt of voteCounts.values()) {
-        if (cnt > maxVotes) maxVotes = cnt;
-      }
-      const { hunter: randomHunter, shuffled } = await drawTrueRandomHunter(seated);
-      let hunter = randomHunter;
-      if (maxVotes > 0) {
-        selectedByVote = true;
-        const topCandidates = seated.filter(m => (voteCounts.get(m.id) || 0) === maxVotes);
-        if (topCandidates.length === 1) {
-          hunter = topCandidates[0];
-        } else {
-          const tieDraw = await drawTrueRandomHunter(topCandidates);
-          hunter = tieDraw.hunter;
+        let maxVotes = 0;
+        for (const cnt of voteCounts.values()) {
+          if (cnt > maxVotes) maxVotes = cnt;
         }
+        const { hunter: randomHunter, shuffled } = await drawTrueRandomHunter(seated);
+        let hunter = randomHunter;
+        if (maxVotes > 0) {
+          selectedByVote = true;
+          const topCandidates = seated.filter(m => (voteCounts.get(m.id) || 0) === maxVotes);
+          if (topCandidates.length === 1) {
+            hunter = topCandidates[0];
+          } else {
+            const tieDraw = await drawTrueRandomHunter(topCandidates);
+            hunter = tieDraw.hunter;
+          }
+        }
+        const hunterId = hunter.id;
+        humanPlayers = shuffled.map((m) => ({
+          id: m.id,
+          name: m.name,
+          role: m.id === hunterId ? 'hunter' : 'sleeper',
+        }));
       }
-      const hunterId = hunter.id;
-      humanPlayers = shuffled.map((m) => ({
-        id: m.id,
-        name: m.name,
-        role: m.id === hunterId ? 'hunter' : 'sleeper',
-      }));
-    }
 
-    const roleById = new Map(humanPlayers.map(p => [p.id, p.role]));
+      const roleById = new Map(humanPlayers.map(p => [p.id, p.role]));
 
-    const id = this.env.GAME_ROOM.idFromName(roomId);
-    const stub = this.env.GAME_ROOM.get(id);
-    await stub.fetch('https://internal/init', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        roomId,
-        gameMode: this.gameMode,
-        aiDifficulty: modeCfg.defaultAiDiff || 'normal',
-        humanPlayers,
-        hunterSpawnIdx,
-        hunterSpawnIndices,
-      }),
-    });
-
-    for (let i = 0; i < seated.length; i++) {
-      const m = seated[i];
-      const role = roleById.get(m.id);
-      try {
-        m.ws.send(JSON.stringify({
-          type: 'matched',
+      const id = this.env.GAME_ROOM.idFromName(roomId);
+      const stub = this.env.GAME_ROOM.get(id);
+      const initRes = await stub.fetch('https://internal/init', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
           roomId,
           gameMode: this.gameMode,
-          playerId: m.id,
-          role,
-          selectedByVote,
-          playerCount: seated.length,
-          players: humanPlayers,
-        }));
-      } catch {}
+          aiDifficulty: modeCfg.defaultAiDiff || 'normal',
+          humanPlayers,
+          hunterSpawnIdx,
+          hunterSpawnIndices,
+        }),
+      });
+      if (!initRes.ok) {
+        throw new Error(`Room init failed: ${initRes.status}`);
+      }
+
+      const idx = this.pools.indexOf(pool);
+      if (idx !== -1) this.pools.splice(idx, 1);
+
+      for (let i = 0; i < seated.length; i++) {
+        const m = seated[i];
+        const role = roleById.get(m.id);
+        try {
+          m.ws.send(JSON.stringify({
+            type: 'matched',
+            roomId,
+            gameMode: this.gameMode,
+            playerId: m.id,
+            role,
+            selectedByVote,
+            playerCount: seated.length,
+            players: humanPlayers,
+          }));
+        } catch {}
+      }
+    } catch {
+      // Recover cleanly on /init failure instead of stranding players
+      pool.starting = false;
+      for (const m of seated) {
+        m.ready = false;
+        try {
+          m.ws.send(JSON.stringify({ type: 'toast', text: '房間建立暫時繁忙，請重新點擊準備' }));
+        } catch {}
+      }
+      this.broadcastPool(pool);
     }
   }
 }
@@ -355,9 +392,14 @@ export class GameRoomDO {
     this.roomId = null;
     this.gameMode = 'classic';
     this.humanPlayers = [];
-    this.sockets = new Map(); // pid -> ws
+    // pid -> { ws, weak, lastEventSeq, roomHashes, framesSent, forceKeyframe, seenCids, rateCount, rateWindowStart }
+    this.clients = new Map();
     this.ticker = null;
+    this.endStopTimer = null;
     this.lastTick = 0;
+    this.lastBroadcast = 0;
+    this.broadcastSeq = 0;
+    this.emptySince = null;
   }
 
   async fetch(request) {
@@ -377,6 +419,7 @@ export class GameRoomDO {
         hunterSpawnIndices: Array.isArray(body.hunterSpawnIndices) ? body.hunterSpawnIndices : null,
         aiDifficulty: body.aiDifficulty || modeCfg.defaultAiDiff || 'normal',
       });
+      this.emptySince = Date.now();
       this.startLoop();
       return new Response(JSON.stringify({ ok: true }), {
         headers: { 'Content-Type': 'application/json' },
@@ -388,7 +431,13 @@ export class GameRoomDO {
         ok: !!this.engine,
         gameMode: this.gameMode,
         phase: this.engine ? this.engine.phase : 'uninitialized',
-      }), { headers: { 'Content-Type': 'application/json' } });
+        connected: this.clients.size,
+      }), {
+        headers: {
+          'Content-Type': 'application/json',
+          'Access-Control-Allow-Origin': '*',
+        },
+      });
     }
 
     if (!this.engine) {
@@ -405,13 +454,32 @@ export class GameRoomDO {
     const [client, server] = Object.values(pair);
     server.accept();
 
-    const oldWs = this.sockets.get(pid);
-    if (oldWs && oldWs.readyState === 1) {
-      try { oldWs.close(1000, 'Reconnected'); } catch {}
+    const prev = this.clients.get(pid);
+    if (prev && prev.ws && prev.ws.readyState === 1) {
+      try { prev.ws.close(1000, 'Reconnected'); } catch {}
     }
-    this.sockets.set(pid, server);
 
-    // Send initial metadata + snapshot
+    const initSnap = this.engine.getSnapshot(pid);
+    const initialHashes = {};
+    for (const r of initSnap.rooms) {
+      initialHashes[r.id] = JSON.stringify(r);
+    }
+
+    const clientEntry = {
+      ws: server,
+      weak: prev ? prev.weak : false,
+      lastEventSeq: this.engine.eventSeq,
+      roomHashes: initialHashes,
+      framesSent: 0,
+      forceKeyframe: false,
+      seenCids: prev ? prev.seenCids : [],
+      rateCount: 0,
+      rateWindowStart: Date.now(),
+    };
+    this.clients.set(pid, clientEntry);
+    this.emptySince = null;
+
+    // Send full initial metadata + per-viewer snapshot
     server.send(JSON.stringify({
       type: 'init',
       roomId: this.roomId,
@@ -419,64 +487,223 @@ export class GameRoomDO {
       playerId: pid,
       role: playerInfo.role,
       players: this.humanPlayers,
-      state: this.engine.getSnapshot(),
+      state: initSnap,
     }));
+
+    this.broadcastPeerStatus(pid, playerInfo.name, true);
 
     server.addEventListener('message', (ev) => {
       try {
+        if (typeof ev.data !== 'string' || ev.data.length > MAX_WS_PAYLOAD_BYTES) return;
         const msg = JSON.parse(ev.data);
+        if (!msg || typeof msg !== 'object') return;
+
+        if (msg.type === 'ping') {
+          server.send(JSON.stringify({ type: 'pong', t: msg.t ?? Date.now() }));
+          return;
+        }
+        if (msg.type === 'netMode') {
+          clientEntry.weak = !!msg.weak;
+          return;
+        }
+        if (msg.type === 'requestKeyframe') {
+          clientEntry.forceKeyframe = true;
+          return;
+        }
         if (msg.type === 'cmd' && msg.cmd && this.engine) {
+          // Sliding-window rate limit
+          const now = Date.now();
+          if (now - clientEntry.rateWindowStart >= 1000) {
+            clientEntry.rateWindowStart = now;
+            clientEntry.rateCount = 0;
+          }
+          clientEntry.rateCount++;
+          if (clientEntry.rateCount > CMD_RATE_LIMIT_PER_SEC) return;
+
+          // Deduplicate weak-network retried commands by cid
+          const cid = typeof msg.cid === 'string' && msg.cid.length <= 48 ? msg.cid : null;
+          if (cid) {
+            if (clientEntry.seenCids.includes(cid)) {
+              server.send(JSON.stringify({ type: 'ack', cid, ok: true, dup: true }));
+              return;
+            }
+            clientEntry.seenCids.push(cid);
+            if (clientEntry.seenCids.length > MAX_CID_HISTORY) clientEntry.seenCids.shift();
+          }
+
           const res = this.engine.handleCommand(pid, msg.cmd);
+          if (cid) {
+            server.send(JSON.stringify({ type: 'ack', cid, ok: !!(res && res.ok), reason: res?.reason || '' }));
+          }
           if (res && !res.ok && res.reason) {
             server.send(JSON.stringify({ type: 'toast', text: res.reason }));
           }
-        } else if (msg.type === 'ping') {
-          server.send(JSON.stringify({ type: 'pong', t: msg.t }));
         }
       } catch {}
     });
 
-    server.addEventListener('close', () => {
-      if (this.sockets.get(pid) === server) {
-        this.sockets.delete(pid);
+    const handleDisconnect = () => {
+      const cur = this.clients.get(pid);
+      if (cur && cur.ws === server) {
+        this.clients.delete(pid);
+        this.broadcastPeerStatus(pid, playerInfo.name, false);
       }
-      if (this.sockets.size === 0 && this.engine && this.engine.phase === 'ended') {
-        this.stopLoop();
+      if (this.clients.size === 0) {
+        this.emptySince = Date.now();
+        if (this.engine && this.engine.phase === 'ended') {
+          this.stopLoop();
+        }
       }
-    });
+    };
 
-    this.startLoop();
+    server.addEventListener('close', handleDisconnect);
+    server.addEventListener('error', handleDisconnect);
+
+    if (this.engine.phase !== 'ended') {
+      this.startLoop();
+    }
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  broadcastPeerStatus(playerId, name, connected) {
+    const payload = JSON.stringify({ type: 'peerStatus', playerId, name, connected });
+    for (const [pid, c] of this.clients.entries()) {
+      if (pid === playerId) continue;
+      if (c.ws.readyState === 1) {
+        try { c.ws.send(payload); } catch {}
+      }
+    }
   }
 
   startLoop() {
     if (this.ticker) return;
     this.lastTick = Date.now();
+    this.lastBroadcast = 0;
     this.ticker = setInterval(() => {
       if (!this.engine) { this.stopLoop(); return; }
       const now = Date.now();
-      const dt = Math.min(0.1, (now - this.lastTick) / 1000);
-      this.lastTick = now;
 
-      this.engine.step(dt);
-      const snap = JSON.stringify({ type: 'state', state: this.engine.getSnapshot() });
-      for (const [pid, ws] of this.sockets.entries()) {
-        if (ws.readyState === 1) {
-          try { ws.send(snap); } catch {}
-        } else {
-          this.sockets.delete(pid);
+      // Auto-shutdown empty rooms after grace period (prevents leaked DO intervals)
+      if (this.clients.size === 0) {
+        if (!this.emptySince) this.emptySince = now;
+        if (now - this.emptySince >= IDLE_EMPTY_SHUTDOWN_MS || this.engine.phase === 'ended') {
+          this.stopLoop();
+          return;
         }
       }
-      if (this.engine.phase === 'ended') {
-        setTimeout(() => this.stopLoop(), 2000);
+
+      const dt = Math.min(0.1, (now - this.lastTick) / 1000);
+      this.lastTick = now;
+      this.engine.step(dt);
+
+      const isEnded = this.engine.phase === 'ended';
+      // Broadcast at 20Hz (every 50ms) for normal clients, 10Hz for weak-net clients, always immediately on end
+      if (isEnded || now - this.lastBroadcast >= 50) {
+        this.lastBroadcast = now;
+        this.broadcastSeq++;
+        this.broadcastState(isEnded);
+      }
+
+      if (isEnded && !this.endStopTimer) {
+        this.endStopTimer = setTimeout(() => {
+          this.endStopTimer = null;
+          this.stopLoop();
+        }, 2000);
       }
     }, 33);
+  }
+
+  broadcastState(forceAll = false) {
+    if (this.clients.size === 0) return;
+    const snap = this.engine.getSnapshot(null);
+
+    // Pre-hash each room once per broadcast for O(1) per-client delta diffing
+    const roomHashes = new Array(snap.rooms.length);
+    for (let i = 0; i < snap.rooms.length; i++) {
+      roomHashes[i] = JSON.stringify(snap.rooms[i]);
+    }
+    const allEvents = this.engine.events;
+
+    // Shared compact base (omit duplicated `hunter` field; client reconstructs from `hunters[0]`)
+    const base = {
+      gameMode: snap.gameMode,
+      aiDifficulty: snap.aiDifficulty,
+      elapsed: snap.elapsed,
+      prepTimer: snap.prepTimer,
+      phase: snap.phase,
+      winner: snap.winner,
+      winReason: snap.winReason,
+      sleepers: snap.sleepers,
+      hunters: snap.hunters,
+      minions: snap.minions,
+      clones: snap.clones,
+      drops: snap.drops,
+      projectiles: snap.projectiles,
+    };
+
+    for (const [pid, c] of this.clients.entries()) {
+      if (c.ws.readyState !== 1) {
+        this.clients.delete(pid);
+        continue;
+      }
+      // Weak-network clients receive 10Hz (every 2nd broadcast) unless forced
+      if (!forceAll && c.weak && (this.broadcastSeq % 2 !== 0)) continue;
+
+      c.framesSent++;
+      const sendFull = forceAll || c.forceKeyframe || (c.framesSent % 20 === 0);
+      c.forceKeyframe = false;
+
+      const newEvents = allEvents.filter(e => e.seq > c.lastEventSeq);
+      if (newEvents.length > 0) {
+        c.lastEventSeq = newEvents[newEvents.length - 1].seq;
+      }
+
+      const modeState = this.engine.serializeModeState(pid);
+      let wireState;
+      if (sendFull) {
+        for (let i = 0; i < snap.rooms.length; i++) {
+          c.roomHashes[snap.rooms[i].id] = roomHashes[i];
+        }
+        wireState = {
+          ...base,
+          modeState,
+          rooms: snap.rooms,
+          events: newEvents,
+        };
+      } else {
+        const roomsDelta = [];
+        for (let i = 0; i < snap.rooms.length; i++) {
+          const rid = snap.rooms[i].id;
+          if (c.roomHashes[rid] !== roomHashes[i]) {
+            c.roomHashes[rid] = roomHashes[i];
+            roomsDelta.push(snap.rooms[i]);
+          }
+        }
+        wireState = {
+          ...base,
+          modeState,
+          delta: true,
+          roomsDelta,
+          events: newEvents,
+        };
+      }
+
+      try {
+        c.ws.send(JSON.stringify({ type: 'state', state: wireState }));
+      } catch {
+        this.clients.delete(pid);
+      }
+    }
   }
 
   stopLoop() {
     if (this.ticker) {
       clearInterval(this.ticker);
       this.ticker = null;
+    }
+    if (this.endStopTimer) {
+      clearTimeout(this.endStopTimer);
+      this.endStopTimer = null;
     }
   }
 }
@@ -486,10 +713,37 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === '/api/health') {
-      return new Response(JSON.stringify({ ok: true, service: 'wusper-dormitory', modes: Object.keys(GAME_MODES) }), {
+      return new Response(JSON.stringify({
+        ok: true,
+        service: 'wusper-dormitory',
+        version: '20261228-11',
+        modes: Object.keys(GAME_MODES),
+      }), {
         headers: {
           'Content-Type': 'application/json',
           'Access-Control-Allow-Origin': '*',
+        },
+      });
+    }
+
+    if (url.pathname === '/api/modes-status') {
+      const modeKeys = Object.keys(GAME_MODES);
+      const counts = {};
+      await Promise.all(modeKeys.map(async (m) => {
+        try {
+          const id = env.MATCHMAKER.idFromName(`global-matchmaker-v3-${m}`);
+          const res = await env.MATCHMAKER.get(id).fetch(`https://internal/ws/matchmaking?mode=${m}`);
+          const data = await res.json();
+          counts[m] = data.players || 0;
+        } catch {
+          counts[m] = 0;
+        }
+      }));
+      return new Response(JSON.stringify({ ok: true, counts }), {
+        headers: {
+          'Content-Type': 'application/json',
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'no-cache',
         },
       });
     }

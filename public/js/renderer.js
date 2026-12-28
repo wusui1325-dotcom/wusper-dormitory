@@ -7,9 +7,9 @@ import {
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   normalizeGameMode, getRoomDefsForMode, getRoomBedCoords,
   createMapGrid, isTileInRoom, getRoomInteriorTiles,
-} from './constants.js?v=20261228-10';
+} from './constants.js?v=20261228-11';
 
-const VER = '20261228-10';
+const VER = '20261228-11';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
@@ -340,6 +340,7 @@ export class GameRenderer {
 
   addFloater(x, y, text, color = '#e6e1d6') {
     if (this.floaters.length >= 40) this.floaters.shift();
+    if (this.floaters.length >= 42) this.floaters.shift();
     this.floaters.push({ x, y, text, color, life: 1.15, maxLife: 1.15 });
   }
 
@@ -386,6 +387,7 @@ export class GameRenderer {
       const ang = Math.random() * Math.PI * 2;
       const spd = 48 + Math.random() * 140;
       const life = 0.24 + Math.random() * 0.28;
+      if (this.particles.length >= 140) this.particles.shift();
       this.particles.push({
         x: px + (Math.random() - 0.5) * 10,
         y: py + (Math.random() - 0.5) * 10,
@@ -746,12 +748,28 @@ export class GameRenderer {
       ctx.fillStyle = isMine ? '#e8cfa0' : (rState.isDuo ? '#a7d7ff' : (rState.hasGrave ? '#d9bc7a' : 'rgba(220, 215, 205, 0.65)'));
       ctx.font = '600 11px "Noto Sans TC", sans-serif';
       ctx.textAlign = 'left';
+      const ms = state.modeState;
+      const isBountyRoom = ms?.kind === 'chaos_royale' && ms.bountyRoomId === rState.id;
+      const isLureRoom = (ms?.kind === 'chaos_royale' || ms?.kind === 'traitor') && ms.lureRoomId === rState.id;
+      if (isBountyRoom || isLureRoom) {
+        ctx.save();
+        ctx.strokeStyle = isLureRoom
+          ? `rgba(239, 68, 68, ${(0.65 + 0.3 * upPulse).toFixed(2)})`
+          : `rgba(250, 204, 21, ${(0.65 + 0.3 * upPulse).toFixed(2)})`;
+        ctx.lineWidth = isLureRoom ? 4 : 3.2;
+        for (const [bx, by, bw, bh] of rects) {
+          ctx.strokeRect(bx * TILE_SIZE + 2, by * TILE_SIZE + 2, bw * TILE_SIZE - 4, bh * TILE_SIZE - 4);
+        }
+        ctx.restore();
+      }
       const graveTag = rState.hasGrave ? ' [聚財+20%]' : '';
       const overdriveTag = rState.overdriveTimer > 0 ? ' [超載]' : '';
+      const bountyTag = isBountyRoom ? ' [👑懸賞+30%]' : '';
+      const lureTag = isLureRoom ? ' [🎯引鬼目標]' : '';
       const duoTag = rState.isDuo ? ` [${livingOwners.length}/2人]` : '';
       let label;
       if (livingOwners.length > 0) {
-        label = `${def.name} · ${livingOwners.map(o => o.name).join(' & ')}${duoTag}${graveTag}${overdriveTag}`;
+        label = `${def.name} · ${livingOwners.map(o => o.name).join(' & ')}${duoTag}${graveTag}${overdriveTag}${bountyTag}${lureTag}`;
       } else if (rState.ownerDead) {
         label = `${def.name} · (陣亡)${graveTag}`;
       } else {
@@ -981,6 +999,16 @@ export class GameRenderer {
     }
 
     // 10. Top-Right Minimap
+    if (state.modeState?.kind === 'traitor' && state.modeState.blackoutTimer > 0) {
+      const pulse = 0.22 + 0.08 * Math.sin(state.elapsed * 8);
+      ctx.save();
+      const grad = ctx.createRadialGradient(vw / 2, vh / 2, Math.min(vw, vh) * 0.25, vw / 2, vh / 2, Math.max(vw, vh) * 0.72);
+      grad.addColorStop(0, 'rgba(60, 8, 12, 0.08)');
+      grad.addColorStop(1, `rgba(130, 12, 22, ${(pulse + 0.22).toFixed(2)})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, vw, vh);
+      ctx.restore();
+    }
     this.drawMinimap(ctx, vw, state, myPlayerId, sleeperById);
   }
 
@@ -1557,7 +1585,14 @@ export class GameRenderer {
       const ownerIds = rState.ownerIds || (rState.ownerId ? [rState.ownerId] : []);
       const isMine = ownerIds.includes(myPlayerId);
       const hasAlive = ownerIds.some(id => (sleeperById ? sleeperById.get(id) : state.sleepers.find(s => s.id === id))?.alive);
-      if (isMine) {
+      const msMini = state.modeState;
+      const isMiniLure = (msMini?.kind === 'chaos_royale' || msMini?.kind === 'traitor') && msMini.lureRoomId === rState.id;
+      const isMiniBounty = msMini?.kind === 'chaos_royale' && msMini.bountyRoomId === rState.id;
+      if (isMiniLure) {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.72)';
+      } else if (isMiniBounty) {
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.68)';
+      } else if (isMine) {
         ctx.fillStyle = 'rgba(200, 162, 88, 0.58)';
       } else if (hasAlive) {
         ctx.fillStyle = rState.isDuo ? 'rgba(96, 165, 250, 0.46)' : 'rgba(92, 130, 106, 0.45)';
