@@ -12,8 +12,8 @@ import {
   SKILL_SHADOW_CD, SKILL_SHADOW_DUR, SKILL_SIPHON_CD, SKILL_SIPHON_DUR,
   SKILL_CLONE_CD, SKILL_CLONE_DUR,
   getHunterLevelSpec, getMinionLevelSpec, getTurretCumulativeCost,
-  createMapGrid, isDoorOutsideTile,
-} from './constants.js?v=20261228-4';
+  createMapGrid, isDoorOutsideTile, isTileInRoom, getRoomInteriorTiles,
+} from './constants.js?v=20261228-5';
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
@@ -40,6 +40,7 @@ export class GameEngine {
       id: def.id,
       name: def.name,
       x: def.x, y: def.y, w: def.w, h: def.h,
+      rects: def.rects ? def.rects.map(rc => [...rc]) : [[def.x, def.y, def.w, def.h]],
       door: [...def.door],
       bed: [...def.bed],
       facing: def.facing,
@@ -69,9 +70,15 @@ export class GameEngine {
     for (let i = 0; i < 2; i++) {
       const r = this.rooms[roomOrder[i]];
       r.hasGrave = true;
-      // Place grave in a corner opposite the bed
-      const gx = r.bed[0] === r.x ? r.x + r.w - 1 : r.x;
-      const gy = r.bed[1] === r.y ? r.y + r.h - 1 : r.y;
+      // Place grave on the interior tile farthest from both bed and door
+      const interior = getRoomInteriorTiles(r).filter(t => !(t.tx === r.bed[0] && t.ty === r.bed[1]));
+      interior.sort((a, b) => {
+        const da = Math.hypot(a.tx - r.bed[0], a.ty - r.bed[1]) + Math.hypot(a.tx - r.door[0], a.ty - r.door[1]) * 0.5;
+        const db = Math.hypot(b.tx - r.bed[0], b.ty - r.bed[1]) + Math.hypot(b.tx - r.door[0], b.ty - r.door[1]) * 0.5;
+        return db - da;
+      });
+      const gx = interior[0].tx;
+      const gy = interior[0].ty;
       r.buildings[`${gx},${gy}`] = {
         id: this.nextBldId++,
         type: 'grave',
@@ -91,11 +98,9 @@ export class GameEngine {
       const count = Math.random() < 0.45 ? 2 : 1;
       for (let k = 0; k < count; k++) {
         const candidates = [];
-        for (let y = r.y; y < r.y + r.h; y++) {
-          for (let x = r.x; x < r.x + r.w; x++) {
-            if (x === r.bed[0] && y === r.bed[1]) continue;
-            if (!r.buildings[`${x},${y}`]) candidates.push({ tx: x, ty: y });
-          }
+        for (const { tx: x, ty: y } of getRoomInteriorTiles(r)) {
+          if (x === r.bed[0] && y === r.bed[1]) continue;
+          if (!r.buildings[`${x},${y}`]) candidates.push({ tx: x, ty: y });
         }
         if (candidates.length === 0) break;
         const pick = candidates[Math.floor(Math.random() * candidates.length)];
@@ -268,7 +273,7 @@ export class GameEngine {
     const stx = Math.floor(s.x / TILE_SIZE);
     const sty = Math.floor(s.y / TILE_SIZE);
     // Inside the room interior
-    if (stx >= room.x && stx < room.x + room.w && sty >= room.y && sty < room.y + room.h) {
+    if (isTileInRoom(room, stx, sty)) {
       return true;
     }
     // Currently overlapping the doorway tile while stepping out (hitbox radius r = 16)
@@ -510,7 +515,7 @@ export class GameEngine {
   }
 
   buildAt(s, room, tx, ty, bType) {
-    if (tx < room.x || tx >= room.x + room.w || ty < room.y || ty >= room.y + room.h) {
+    if (!isTileInRoom(room, tx, ty)) {
       return { ok: false, reason: '只能在自己宿舍地板上建造' };
     }
     if (tx === room.bed[0] && ty === room.bed[1]) return { ok: false, reason: '該格為床鋪' };
@@ -765,11 +770,9 @@ export class GameEngine {
     const bc = tileCenter(box.tx, box.ty);
     const findEmpty = () => {
       const empty = [];
-      for (let y = room.y; y < room.y + room.h; y++) {
-        for (let x = room.x; x < room.x + room.w; x++) {
-          if (x === room.bed[0] && y === room.bed[1]) continue;
-          if (!room.buildings[`${x},${y}`]) empty.push({ tx: x, ty: y });
-        }
+      for (const { tx: x, ty: y } of getRoomInteriorTiles(room)) {
+        if (x === room.bed[0] && y === room.bed[1]) continue;
+        if (!room.buildings[`${x},${y}`]) empty.push({ tx: x, ty: y });
       }
       return empty;
     };
@@ -1836,7 +1839,7 @@ export class GameEngine {
       if (room.doorBroken && !isRevived) continue;
       const tx = Math.floor(s.x / TILE_SIZE);
       const ty = Math.floor(s.y / TILE_SIZE);
-      if (tx < room.x || tx >= room.x + room.w || ty < room.y || ty >= room.y + room.h) continue;
+      if (!isTileInRoom(room, tx, ty)) continue;
       const bc = tileCenter(room.bed[0], room.bed[1]);
       if (dist(s.x, s.y, bc.x, bc.y) <= 1.35 * TILE_SIZE) {
         room.ownerId = s.id;
@@ -2284,13 +2287,11 @@ export class GameEngine {
 
     const findEmptyTile = (preferNearDoor = false) => {
       const candidates = [];
-      for (let y = room.y; y < room.y + room.h; y++) {
-        for (let x = room.x; x < room.x + room.w; x++) {
-          if (x === room.bed[0] && y === room.bed[1]) continue;
-          if (!room.buildings[`${x},${y}`]) {
-            const d = Math.hypot(x - room.door[0], y - room.door[1]);
-            candidates.push({ tx: x, ty: y, d });
-          }
+      for (const { tx: x, ty: y } of getRoomInteriorTiles(room)) {
+        if (x === room.bed[0] && y === room.bed[1]) continue;
+        if (!room.buildings[`${x},${y}`]) {
+          const d = Math.hypot(x - room.door[0], y - room.door[1]);
+          candidates.push({ tx: x, ty: y, d });
         }
       }
       if (candidates.length === 0) return null;

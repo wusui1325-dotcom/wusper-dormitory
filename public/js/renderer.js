@@ -5,10 +5,10 @@ import {
   BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, TURRET_BRANCHES, getTurretEffectiveStats, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
   HUNTER_DROP_DEFS,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
-  createMapGrid,
-} from './constants.js?v=20261228-3';
+  createMapGrid, isTileInRoom, getRoomInteriorTiles,
+} from './constants.js?v=20261228-5';
 
-const VER = '20261228-3';
+const VER = '20261228-5';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
@@ -211,12 +211,11 @@ export class GameRenderer {
     // 4. Dormitory room floors
     const roomPat = this.images.floor_room ? ctx.createPattern(this.images.floor_room, 'repeat') : null;
     for (const def of ROOM_DEFS) {
-      const rx = def.x * TILE_SIZE;
-      const ry = def.y * TILE_SIZE;
-      const rw = def.w * TILE_SIZE;
-      const rh = def.h * TILE_SIZE;
       ctx.fillStyle = roomPat || '#33363b';
-      ctx.fillRect(rx, ry, rw, rh);
+      const rects = def.rects || [[def.x, def.y, def.w, def.h]];
+      for (const [bx, by, bw, bh] of rects) {
+        ctx.fillRect(bx * TILE_SIZE, by * TILE_SIZE, bw * TILE_SIZE, bh * TILE_SIZE);
+      }
     }
 
     // 5. All walls baked once
@@ -578,31 +577,46 @@ export class GameRenderer {
 
       const isMine = mySleeper && mySleeper.roomId === rState.id;
 
+      const rects = def.rects || [[def.x, def.y, def.w, def.h]];
       if (rState.ownerId) {
         ctx.fillStyle = isMine ? 'rgba(218, 178, 102, 0.12)' : 'rgba(195, 165, 110, 0.06)';
-        ctx.fillRect(rx, ry, rw, rh);
       } else {
         ctx.fillStyle = 'rgba(10, 12, 16, 0.34)';
-        ctx.fillRect(rx, ry, rw, rh);
+      }
+      for (const [bx, by, bw, bh] of rects) {
+        ctx.fillRect(bx * TILE_SIZE, by * TILE_SIZE, bw * TILE_SIZE, bh * TILE_SIZE);
       }
 
       if (rState.overdriveTimer > 0) {
-        ctx.strokeStyle = 'rgba(216, 175, 88, 0.78)';
+        ctx.strokeStyle = 'rgba(216, 175, 88, 0.82)';
         ctx.lineWidth = 3;
-        ctx.strokeRect(rx + 2, ry + 2, rw - 4, rh - 4);
+        ctx.beginPath();
+        for (const { tx, ty } of getRoomInteriorTiles(def)) {
+          const px = tx * TILE_SIZE;
+          const py = ty * TILE_SIZE;
+          if (!isTileInRoom(def, tx, ty - 1)) { ctx.moveTo(px, py + 1.5); ctx.lineTo(px + TILE_SIZE, py + 1.5); }
+          if (!isTileInRoom(def, tx, ty + 1)) { ctx.moveTo(px, py + TILE_SIZE - 1.5); ctx.lineTo(px + TILE_SIZE, py + TILE_SIZE - 1.5); }
+          if (!isTileInRoom(def, tx - 1, ty)) { ctx.moveTo(px + 1.5, py); ctx.lineTo(px + 1.5, py + TILE_SIZE); }
+          if (!isTileInRoom(def, tx + 1, ty)) { ctx.moveTo(px + TILE_SIZE - 1.5, py); ctx.lineTo(px + TILE_SIZE - 1.5, py + TILE_SIZE); }
+        }
+        ctx.stroke();
       }
 
       if (isMine && mySleeper.state === 'sleeping') {
         ctx.strokeStyle = 'rgba(200, 162, 88, 0.22)';
         ctx.lineWidth = 1;
         ctx.beginPath();
-        for (let gx = def.x; gx <= def.x + def.w; gx++) {
-          ctx.moveTo(gx * TILE_SIZE, ry);
-          ctx.lineTo(gx * TILE_SIZE, ry + rh);
-        }
-        for (let gy = def.y; gy <= def.y + def.h; gy++) {
-          ctx.moveTo(rx, gy * TILE_SIZE);
-          ctx.lineTo(rx + rw, gy * TILE_SIZE);
+        for (const [bx, by, bw, bh] of rects) {
+          const x0 = bx * TILE_SIZE, y0 = by * TILE_SIZE;
+          const x1 = (bx + bw) * TILE_SIZE, y1 = (by + bh) * TILE_SIZE;
+          for (let gx = bx; gx <= bx + bw; gx++) {
+            ctx.moveTo(gx * TILE_SIZE, y0);
+            ctx.lineTo(gx * TILE_SIZE, y1);
+          }
+          for (let gy = by; gy <= by + bh; gy++) {
+            ctx.moveTo(x0, gy * TILE_SIZE);
+            ctx.lineTo(x1, gy * TILE_SIZE);
+          }
         }
         ctx.stroke();
       }
@@ -611,7 +625,7 @@ export class GameRenderer {
         const stx = this.selectedTile.tx;
         const sty = this.selectedTile.ty;
         const isSelDoor = stx === def.door[0] && sty === def.door[1];
-        const isSelInRoom = stx >= def.x && stx < def.x + def.w && sty >= def.y && sty < def.y + def.h;
+        const isSelInRoom = isTileInRoom(def, stx, sty);
         if (isSelDoor || isSelInRoom) {
           ctx.fillStyle = 'rgba(200, 162, 88, 0.22)';
           ctx.fillRect(stx * TILE_SIZE, sty * TILE_SIZE, TILE_SIZE, TILE_SIZE);
@@ -622,7 +636,7 @@ export class GameRenderer {
           const selBld = rState.buildings.find(b => b.tx === stx && b.ty === sty);
           if (selBld && selBld.type === 'turret') {
             const hasWatchtower = rState.buildings.some(b => b.type === 'watchtower');
-            const rangePx = getTurretEffectiveStats(selBld.lv, selBld.branch).range * (hasWatchtower ? 1.25 : 1.0) * TILE_SIZE;
+            const rangePx = getTurretEffectiveStats(selBld.lv, selBld.branch).range * (hasWatchtower ? 1.22 : 1.0) * TILE_SIZE;
             ctx.save();
             ctx.strokeStyle = 'rgba(212, 175, 100, 0.48)';
             ctx.fillStyle = 'rgba(212, 175, 100, 0.06)';
@@ -646,7 +660,9 @@ export class GameRenderer {
       const label = owner
         ? `${def.name} · ${owner.name}${owner.alive ? '' : ' (陣亡)'}${graveTag}${overdriveTag}`
         : `${def.name} · 空房${graveTag}`;
-      ctx.fillText(label, rx + 6, ry + 14);
+      const lx = (def.labelPos ? def.labelPos[0] : def.x) * TILE_SIZE;
+      const ly = (def.labelPos ? def.labelPos[1] : def.y) * TILE_SIZE;
+      ctx.fillText(label, lx + 6, ly + 14);
     }
 
     // 3. Hallway Hunter Equipment Drops
@@ -1410,10 +1426,6 @@ export class GameRenderer {
 
     for (const rState of state.rooms) {
       const def = ROOM_DEFS[rState.id];
-      const rx = mx + def.x * TILE_SIZE * sx;
-      const ry = my + def.y * TILE_SIZE * sy;
-      const rw = def.w * TILE_SIZE * sx;
-      const rh = def.h * TILE_SIZE * sy;
       const owner = rState.ownerId ? state.sleepers.find(s => s.id === rState.ownerId) : null;
       if (owner && owner.id === myPlayerId) {
         ctx.fillStyle = 'rgba(200, 162, 88, 0.55)';
@@ -1424,7 +1436,15 @@ export class GameRenderer {
       } else {
         ctx.fillStyle = 'rgba(65, 72, 82, 0.35)';
       }
-      ctx.fillRect(rx, ry, rw, rh);
+      const rects = def.rects || [[def.x, def.y, def.w, def.h]];
+      for (const [bx, by, bw, bh] of rects) {
+        ctx.fillRect(
+          mx + bx * TILE_SIZE * sx,
+          my + by * TILE_SIZE * sy,
+          bw * TILE_SIZE * sx,
+          bh * TILE_SIZE * sy
+        );
+      }
     }
 
     if (state.drops) {

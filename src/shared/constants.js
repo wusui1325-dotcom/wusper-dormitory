@@ -2,8 +2,8 @@
 // Zero external dependencies; runs identically in Browser and Cloudflare Durable Objects.
 
 export const TILE_SIZE = 56;
-export const MAP_COLS = 38;
-export const MAP_ROWS = 28;
+export const MAP_COLS = 56;
+export const MAP_ROWS = 40;
 export const WORLD_W = MAP_COLS * TILE_SIZE;
 export const WORLD_H = MAP_ROWS * TILE_SIZE;
 
@@ -19,69 +19,136 @@ export const T_DOOR = 4;
 export const T_BED = 5;
 export const T_HEAL = 6;
 
-// 10 hand-crafted asymmetric dormitory rooms across staggered modern wings
-// Non-symmetric footprints, varied orientations, natural corridors & crossfire corners
+// 12 hand-crafted, large, architecturally distinct non-rectangular dormitory rooms (39–46 tiles each)
+// Each room is composed of explicit hand-placed `rects: [[x, y, w, h], ...]` plus bounding box (x, y, w, h)
 export const ROOM_DEFS = [
-  // Northwest L-wing
-  { id: 0, name: 'A1 轉角套房', x: 2,  y: 2,  w: 6, h: 4, door: [8, 4],   bed: [3, 2],  facing: 'E' },
-  // North staggered nook
-  { id: 1, name: 'A2 單人雅房', x: 11, y: 3,  w: 4, h: 4, door: [12, 7],  bed: [14, 3], facing: 'S' },
-  // Northeast long suite
-  { id: 2, name: 'A3 景觀長房', x: 19, y: 2,  w: 7, h: 4, door: [21, 6],  bed: [25, 2], facing: 'S' },
-  // Far-east upper vertical suite
-  { id: 3, name: 'B1 東北角房', x: 30, y: 3,  w: 5, h: 5, door: [29, 6],  bed: [34, 4], facing: 'W' },
-  // West-mid staggered room
-  { id: 4, name: 'B2 西翼窄房', x: 2,  y: 9,  w: 4, h: 5, door: [6, 11],  bed: [2, 12], facing: 'E' },
-  // Central-east offset island dorm
-  { id: 5, name: 'C1 中庭島房', x: 23, y: 11, w: 5, h: 4, door: [22, 13], bed: [27, 11], facing: 'W' },
-  // Far-east lower side dorm
-  { id: 6, name: 'C2 東側邊間', x: 32, y: 12, w: 4, h: 5, door: [31, 14], bed: [35, 16], facing: 'W' },
-  // Southwest corner large dorm
-  { id: 7, name: 'D1 西南大寢', x: 3,  y: 18, w: 5, h: 5, door: [6, 17],  bed: [3, 22], facing: 'N' },
-  // South-central staggered room
-  { id: 8, name: 'D2 南翼中房', x: 12, y: 21, w: 6, h: 4, door: [14, 20], bed: [17, 24], facing: 'N' },
-  // Southeast asymmetric suite
-  { id: 9, name: 'D3 東南套房', x: 24, y: 20, w: 6, h: 5, door: [24, 19], bed: [29, 24], facing: 'N' },
+  // 0. Northwest Wide L-Penthouse (40 tiles)
+  {
+    id: 0, name: 'A1 轉角複式套房',
+    x: 2, y: 2, w: 8, h: 7,
+    rects: [[2, 2, 8, 3], [2, 5, 4, 4]],
+    door: [6, 7], bed: [3, 2], facing: 'E', labelPos: [2, 2],
+  },
+  // 1. North-Center Wide T-Hall (42 tiles)
+  {
+    id: 1, name: 'A2 穹頂凸字廳',
+    x: 14, y: 2, w: 10, h: 6,
+    rects: [[14, 2, 10, 3], [17, 5, 4, 3]],
+    door: [18, 8], bed: [22, 2], facing: 'S', labelPos: [14, 2],
+  },
+  // 2. North-East Z-Stepped Terrace (39 tiles)
+  {
+    id: 2, name: 'A3 階梯景觀閣',
+    x: 31, y: 2, w: 10, h: 6,
+    rects: [[31, 2, 6, 3], [34, 5, 7, 3]],
+    door: [36, 8], bed: [32, 2], facing: 'S', labelPos: [31, 2],
+  },
+  // 3. Far-East U-Courtyard Suite with recessed ambush pocket (44 tiles)
+  {
+    id: 3, name: 'B1 東北雙翼殿',
+    x: 46, y: 2, w: 8, h: 8,
+    rects: [[46, 2, 8, 2], [51, 4, 3, 4], [46, 8, 8, 2]],
+    door: [50, 5], bed: [52, 2], facing: 'W', labelPos: [46, 2],
+  },
+  // 4. West-Mid Cross / Plus Hall (40 tiles)
+  {
+    id: 4, name: 'B2 西翼十字廳',
+    x: 2, y: 13, w: 8, h: 7,
+    rects: [[4, 13, 4, 7], [2, 15, 2, 3], [8, 15, 2, 3]],
+    door: [10, 16], bed: [2, 16], facing: 'E', labelPos: [4, 13],
+  },
+  // 5. Central-East Octagonal Pavilion Island (40 tiles)
+  {
+    id: 5, name: 'C1 中庭八角閣',
+    x: 32, y: 13, w: 8, h: 7,
+    rects: [[34, 13, 4, 2], [32, 15, 8, 3], [34, 18, 4, 2]],
+    door: [31, 16], bed: [38, 16], facing: 'W', labelPos: [34, 13],
+  },
+  // 6. Far-East H-Shape Twin Towers (40 tiles)
+  {
+    id: 6, name: 'C2 東翼雙塔房',
+    x: 46, y: 17, w: 8, h: 6,
+    rects: [[46, 17, 3, 6], [49, 19, 2, 2], [51, 17, 3, 6]],
+    door: [45, 20], bed: [52, 21], facing: 'W', labelPos: [46, 17],
+  },
+  // 7. Southwest Wide Boot / J-Dorm (44 tiles)
+  {
+    id: 7, name: 'D1 西南倒靴大寢',
+    x: 2, y: 30, w: 8, h: 8,
+    rects: [[2, 30, 4, 5], [2, 35, 8, 3]],
+    door: [6, 32], bed: [8, 36], facing: 'E', labelPos: [2, 30],
+  },
+  // 8. South-Center 3-Tier Stepped Pyramid Hall (44 tiles)
+  {
+    id: 8, name: 'D2 南翼金字塔館',
+    x: 14, y: 32, w: 10, h: 6,
+    rects: [[17, 32, 4, 2], [15, 34, 8, 2], [14, 36, 10, 2]],
+    door: [18, 31], bed: [22, 36], facing: 'N', labelPos: [17, 32],
+  },
+  // 9. South-East C-Gallery Horseshoe Suite (44 tiles)
+  {
+    id: 9, name: 'D3 東南環廊大院',
+    x: 33, y: 32, w: 10, h: 6,
+    rects: [[33, 32, 3, 4], [33, 36, 10, 2], [40, 32, 3, 4]],
+    door: [37, 35], bed: [41, 32], facing: 'N', labelPos: [33, 32],
+  },
+  // 10. West-Center Serpentine S-Notch Suite (40 tiles)
+  {
+    id: 10, name: 'C3 西中蛇形廳',
+    x: 14, y: 21, w: 8, h: 7,
+    rects: [[14, 21, 6, 3], [16, 24, 6, 2], [14, 26, 5, 2]],
+    door: [20, 22], bed: [15, 26], facing: 'E', labelPos: [14, 21],
+  },
+  // 11. Far-Southeast Asymmetric Hammerhead Bastion (46 tiles)
+  {
+    id: 11, name: 'D4 東南瞭望堡',
+    x: 47, y: 28, w: 7, h: 10,
+    rects: [[51, 28, 3, 3], [47, 31, 7, 3], [50, 34, 4, 4]],
+    door: [46, 32], bed: [52, 36], facing: 'W', labelPos: [51, 28],
+  },
 ];
 
-// Hand-crafted architectural pillars & stairwell/elevator partitions in corridors
+// Hand-crafted architectural pillars, elevator cores & stairwell dividers in corridors
 export const MAP_PILLARS = [
-  // Elevator core partition north-center
-  [17, 8], [18, 8], [17, 9],
-  // West lounge divider column
-  [9, 14], [9, 15],
-  // South-east stairwell pillar
-  [20, 16], [21, 16], [21, 17],
-  // Far southeast utility alcove wall
-  [33, 21], [34, 21], [34, 22],
-  // North-west corridor column
-  [9, 9],
+  // North-center elevator core
+  [26, 9], [27, 9], [28, 9], [27, 10],
+  // West atrium column divider
+  [12, 11], [12, 12],
+  // Central-south stairwell partition
+  [26, 23], [27, 23], [27, 24],
+  // East wing lounge divider
+  [42, 11], [42, 12],
+  // South-east corridor column
+  [43, 25], [44, 25],
+  // South-west corridor column
+  [11, 25], [11, 26],
 ];
 
-// 4 asymmetric edge spawn & healing zones (stairwells / fire exits)
+// 4 cardinal edge spawn & healing zones (stairwells / fire exits)
 export const HUNTER_SPAWNS = [
-  { id: 0, name: '北梯禁區',   tx: 16, ty: 1 },
-  { id: 1, name: '東側消防口', tx: 35, ty: 9 },
-  { id: 2, name: '西側逃生門', tx: 1,  ty: 15 },
-  { id: 3, name: '南門大廳口', tx: 20, ty: 26 },
+  { id: 0, name: '北梯禁區',   tx: 27, ty: 1 },
+  { id: 1, name: '東側消防口', tx: 53, ty: 13 },
+  { id: 2, name: '西側逃生門', tx: 1,  ty: 24 },
+  { id: 3, name: '南門大廳口', tx: 27, ty: 38 },
 ];
 
-// 6 sleeper spawn points in the irregular Central-West Atrium Lobby
+// 6 sleeper spawn points in the grand Central Atrium Lobby
 export const SLEEPER_SPAWNS = [
-  { tx: 11, ty: 11 },
-  { tx: 13, ty: 11 },
-  { tx: 15, ty: 12 },
-  { tx: 11, ty: 14 },
-  { tx: 13, ty: 14 },
-  { tx: 15, ty: 14 },
+  { tx: 24, ty: 15 },
+  { tx: 26, ty: 15 },
+  { tx: 28, ty: 15 },
+  { tx: 24, ty: 18 },
+  { tx: 26, ty: 18 },
+  { tx: 28, ty: 18 },
 ];
 
-// Hand-placed hallway equipment drop locations across junctions & alcoves
+// 14 hand-placed hallway equipment drop locations across junctions & wings
 export const DROP_SPAWN_TILES = [
-  { tx: 10, ty: 8 },  { tx: 16, ty: 6 },  { tx: 27, ty: 8 },
-  { tx: 8,  ty: 12 }, { tx: 19, ty: 13 }, { tx: 30, ty: 10 },
-  { tx: 10, ty: 18 }, { tx: 19, ty: 19 }, { tx: 29, ty: 17 },
-  { tx: 32, ty: 24 },
+  { tx: 12, ty: 8 },  { tx: 26, ty: 6 },  { tx: 43, ty: 6 },
+  { tx: 14, ty: 15 }, { tx: 26, ty: 12 }, { tx: 42, ty: 15 },
+  { tx: 12, ty: 19 }, { tx: 26, ty: 20 }, { tx: 36, ty: 24 },
+  { tx: 42, ty: 27 }, { tx: 11, ty: 29 }, { tx: 27, ty: 29 },
+  { tx: 37, ty: 29 }, { tx: 45, ty: 35 },
 ];
 
 export const AI_NAMES = [
@@ -89,7 +156,7 @@ export const AI_NAMES = [
   '李承翰', '王思穎', '劉宇軒', '鄭怡君'
 ];
 
-// Bed upgrade levels (1-indexed: level 1..11) — 6 distinct visual models
+// Bed upgrade levels (1-indexed: level 1..15) — 6 distinct visual models
 export const BED_LEVELS = [
   null,
   { lv: 1,  name: '破舊鐵床',     gps: 1,    costGold: 0,     costPower: 0,   reqDoor: 1,  sprite: 'bed' },
@@ -102,10 +169,14 @@ export const BED_LEVELS = [
   { lv: 8,  name: '紅木雕花床',   gps: 144,  costGold: 1600,  costPower: 32,  reqDoor: 7,  sprite: 'bed_4' },
   { lv: 9,  name: '黃銅帷帳床',   gps: 288,  costGold: 3200,  costPower: 64,  reqDoor: 8,  sprite: 'bed_5' },
   { lv: 10, name: '黑曜石安眠床', gps: 576,  costGold: 6400,  costPower: 128, reqDoor: 9,  sprite: 'bed_5' },
-  { lv: 11, name: '秘銀聖眠床',   gps: 1152, costGold: 12800, costPower: 256, reqDoor: 10, sprite: 'bed_6' },
+  { lv: 11, name: '秘銀聖眠床',   gps: 1152,  costGold: 12800,  costPower: 256,  reqDoor: 10, sprite: 'bed_6' },
+  { lv: 12, name: '星輝天幕床',   gps: 2304,  costGold: 25600,  costPower: 512,  reqDoor: 11, sprite: 'bed_6' },
+  { lv: 13, name: '虛空晶核床',   gps: 4608,  costGold: 51200,  costPower: 1024, reqDoor: 12, sprite: 'bed_6' },
+  { lv: 14, name: '永夜王座床',   gps: 9216,  costGold: 102400, costPower: 2048, reqDoor: 13, sprite: 'bed_6' },
+  { lv: 15, name: '神域夢境床',   gps: 18432, costGold: 204800, costPower: 4096, reqDoor: 14, sprite: 'bed_6' },
 ];
 
-// Door upgrade levels (1-indexed: level 1..11) — 5 distinct visual models
+// Door upgrade levels (1-indexed: level 1..15) — 5 distinct visual models
 export const DOOR_LEVELS = [
   null,
   { lv: 1,  name: '老舊木門',   hp: 260,    costGold: 0,    costPower: 0,   sprite: 'door_1' },
@@ -118,7 +189,11 @@ export const DOOR_LEVELS = [
   { lv: 8,  name: '鋼門 III',   hp: 25500,  costGold: 1024, costPower: 32,  sprite: 'door_4' },
   { lv: 9,  name: '重裝鋼門',   hp: 48000,  costGold: 2048, costPower: 64,  sprite: 'door_4' },
   { lv: 10, name: '振金門 I',   hp: 90000,  costGold: 4096, costPower: 128, sprite: 'door_5' },
-  { lv: 11, name: '振金門 II',  hp: 168000, costGold: 8192, costPower: 256, sprite: 'door_5' },
+  { lv: 11, name: '振金門 II',  hp: 168000,  costGold: 8192,   costPower: 256,  sprite: 'door_5' },
+  { lv: 12, name: '振金門 III', hp: 315000,  costGold: 16384,  costPower: 512,  sprite: 'door_5' },
+  { lv: 13, name: '量子壁壘 I', hp: 590000,  costGold: 32768,  costPower: 1024, sprite: 'door_5' },
+  { lv: 14, name: '量子壁壘 II', hp: 1100000, costGold: 65536,  costPower: 2048, sprite: 'door_5' },
+  { lv: 15, name: '星核不朽門', hp: 2050000, costGold: 131072, costPower: 4096, sprite: 'door_5' },
 ];
 
 // Turret upgrade levels (1-indexed: level 1..14) + 4 specialized branches unlocked at Lv.4+
@@ -462,19 +537,19 @@ export const HUNTER_PASSIVES = [
 // Early game: thick HP, moderate-low ATK. Late game: powerful exponential scaling with NO level cap!
 export const HUNTER_LEVELS = [
   null,
-  { lv: 1,  maxHp: 1100,    atk: 8,     xpNext: 125,  speed: 155 },
-  { lv: 2,  maxHp: 1980,    atk: 15,    xpNext: 210,  speed: 159 },
-  { lv: 3,  maxHp: 3500,    atk: 28,    xpNext: 325,  speed: 163 },
-  { lv: 4,  maxHp: 6200,    atk: 55,    xpNext: 455,  speed: 167 },
-  { lv: 5,  maxHp: 11000,   atk: 108,   xpNext: 600,  speed: 171 },
-  { lv: 6,  maxHp: 19600,   atk: 215,   xpNext: 770,  speed: 175 },
-  { lv: 7,  maxHp: 35200,   atk: 425,   xpNext: 960,  speed: 179 },
-  { lv: 8,  maxHp: 63500,   atk: 830,   xpNext: 1170, speed: 183 },
-  { lv: 9,  maxHp: 115000,  atk: 1620,  xpNext: 1400, speed: 187 },
-  { lv: 10, maxHp: 210000,  atk: 3150,  xpNext: 1660, speed: 191 },
-  { lv: 11, maxHp: 382000,  atk: 6100,  xpNext: 1960, speed: 195 },
-  { lv: 12, maxHp: 695000,  atk: 11800, xpNext: 2300, speed: 199 },
-  { lv: 13, maxHp: 1270000, atk: 22800, xpNext: 2700, speed: 203 },
+  { lv: 1,  maxHp: 1100,    atk: 8,     xpNext: 125,  speed: 177 },
+  { lv: 2,  maxHp: 1980,    atk: 15,    xpNext: 210,  speed: 181 },
+  { lv: 3,  maxHp: 3500,    atk: 28,    xpNext: 325,  speed: 185 },
+  { lv: 4,  maxHp: 6200,    atk: 55,    xpNext: 455,  speed: 189 },
+  { lv: 5,  maxHp: 11000,   atk: 108,   xpNext: 600,  speed: 193 },
+  { lv: 6,  maxHp: 19600,   atk: 215,   xpNext: 770,  speed: 197 },
+  { lv: 7,  maxHp: 35200,   atk: 425,   xpNext: 960,  speed: 201 },
+  { lv: 8,  maxHp: 63500,   atk: 830,   xpNext: 1170, speed: 205 },
+  { lv: 9,  maxHp: 115000,  atk: 1620,  xpNext: 1400, speed: 209 },
+  { lv: 10, maxHp: 210000,  atk: 3150,  xpNext: 1660, speed: 213 },
+  { lv: 11, maxHp: 382000,  atk: 6100,  xpNext: 1960, speed: 217 },
+  { lv: 12, maxHp: 695000,  atk: 11800, xpNext: 2300, speed: 221 },
+  { lv: 13, maxHp: 1270000, atk: 22800, xpNext: 2700, speed: 225 },
 ];
 
 export function getHunterLevelSpec(lv) {
@@ -487,25 +562,25 @@ export function getHunterLevelSpec(lv) {
     maxHp: Math.round(base.maxHp * Math.pow(1.83, extra)),
     atk: Math.round(base.atk * Math.pow(1.92, extra)),
     xpNext: Math.round(base.xpNext * Math.pow(1.20, extra)),
-    speed: Math.min(226, base.speed + extra * 3),
+    speed: Math.min(252, base.speed + extra * 3),
   };
 }
 
 // Independent 倀鬼 Minion levels — thick early HP, moderate-low early ATK, NO level cap, slightly weaker than Hunter
 export const MINION_LEVELS = [
   null,
-  { lv: 1,  maxHp: 680,    atk: 5,     xpNext: 105,  speed: 146 },
-  { lv: 2,  maxHp: 1240,   atk: 9,     xpNext: 175,  speed: 150 },
-  { lv: 3,  maxHp: 2250,   atk: 16,    xpNext: 270,  speed: 154 },
-  { lv: 4,  maxHp: 4000,   atk: 32,    xpNext: 380,  speed: 158 },
-  { lv: 5,  maxHp: 7150,   atk: 63,    xpNext: 500,  speed: 162 },
-  { lv: 6,  maxHp: 12800,  atk: 125,   xpNext: 640,  speed: 166 },
-  { lv: 7,  maxHp: 23000,  atk: 245,   xpNext: 800,  speed: 170 },
-  { lv: 8,  maxHp: 41500,  atk: 480,   xpNext: 980,  speed: 174 },
-  { lv: 9,  maxHp: 75000,  atk: 940,   xpNext: 1180, speed: 178 },
-  { lv: 10, maxHp: 136000, atk: 1830,  xpNext: 1400, speed: 182 },
-  { lv: 11, maxHp: 248000, atk: 3550,  xpNext: 1650, speed: 186 },
-  { lv: 12, maxHp: 452000, atk: 6850,  xpNext: 1940, speed: 190 },
+  { lv: 1,  maxHp: 680,    atk: 5,     xpNext: 105,  speed: 164 },
+  { lv: 2,  maxHp: 1240,   atk: 9,     xpNext: 175,  speed: 168 },
+  { lv: 3,  maxHp: 2250,   atk: 16,    xpNext: 270,  speed: 172 },
+  { lv: 4,  maxHp: 4000,   atk: 32,    xpNext: 380,  speed: 176 },
+  { lv: 5,  maxHp: 7150,   atk: 63,    xpNext: 500,  speed: 180 },
+  { lv: 6,  maxHp: 12800,  atk: 125,   xpNext: 640,  speed: 184 },
+  { lv: 7,  maxHp: 23000,  atk: 245,   xpNext: 800,  speed: 188 },
+  { lv: 8,  maxHp: 41500,  atk: 480,   xpNext: 980,  speed: 192 },
+  { lv: 9,  maxHp: 75000,  atk: 940,   xpNext: 1180, speed: 196 },
+  { lv: 10, maxHp: 136000, atk: 1830,  xpNext: 1400, speed: 200 },
+  { lv: 11, maxHp: 248000, atk: 3550,  xpNext: 1650, speed: 204 },
+  { lv: 12, maxHp: 452000, atk: 6850,  xpNext: 1940, speed: 208 },
 ];
 
 export function getMinionLevelSpec(lv) {
@@ -518,7 +593,7 @@ export function getMinionLevelSpec(lv) {
     maxHp: Math.round(base.maxHp * Math.pow(1.83, extra)),
     atk: Math.round(base.atk * Math.pow(1.91, extra)),
     xpNext: Math.round(base.xpNext * Math.pow(1.20, extra)),
-    speed: Math.min(212, base.speed + extra * 2),
+    speed: Math.min(234, base.speed + extra * 2),
   };
 }
 
@@ -529,9 +604,9 @@ export const HUNTER_XP_DOOR_HIT = 15;
 export const HUNTER_XP_KILL = 160;
 export const HUNTER_XP_BUILDING_DESTROY = 18;
 export const HUNTER_XP_RELIC_SMASH = 38;
-export const HUNTER_DROP_INTERVAL = 20;
+export const HUNTER_DROP_INTERVAL = 17;
 export const HUNTER_DROP_TTL = 28;
-export const HUNTER_DROP_MAX = 5;
+export const HUNTER_DROP_MAX = 7;
 
 export const MYSTERY_BOX_COST = 20;
 export const MYSTERY_BOX_CD = 25;
@@ -600,6 +675,43 @@ export function getHunterTitle(lv) {
   return '陰影行者';
 }
 
+export function isTileInRoom(room, tx, ty) {
+  if (!room) return false;
+  if (room.rects) {
+    for (const [rx, ry, rw, rh] of room.rects) {
+      if (tx >= rx && tx < rx + rw && ty >= ry && ty < ry + rh) return true;
+    }
+    return false;
+  }
+  return tx >= room.x && tx < room.x + room.w && ty >= room.y && ty < room.y + room.h;
+}
+
+export function getRoomInteriorTiles(room) {
+  const tiles = [];
+  if (!room) return tiles;
+  if (room.rects) {
+    const seen = new Set();
+    for (const [rx, ry, rw, rh] of room.rects) {
+      for (let y = ry; y < ry + rh; y++) {
+        for (let x = rx; x < rx + rw; x++) {
+          const k = y * MAP_COLS + x;
+          if (!seen.has(k)) {
+            seen.add(k);
+            tiles.push({ tx: x, ty: y });
+          }
+        }
+      }
+    }
+    return tiles;
+  }
+  for (let y = room.y; y < room.y + room.h; y++) {
+    for (let x = room.x; x < room.x + room.w; x++) {
+      tiles.push({ tx: x, ty: y });
+    }
+  }
+  return tiles;
+}
+
 export function createMapGrid() {
   const grid = Array.from({ length: MAP_ROWS }, () => new Uint8Array(MAP_COLS));
 
@@ -613,15 +725,22 @@ export function createMapGrid() {
     }
   }
 
+  // Stamp non-rectangular room interiors and wrap every interior tile with a 1-tile 8-neighbor perimeter wall
   for (const r of ROOM_DEFS) {
-    for (let y = r.y - 1; y <= r.y + r.h; y++) {
-      for (let x = r.x - 1; x <= r.x + r.w; x++) {
-        if (y === r.y - 1 || y === r.y + r.h || x === r.x - 1 || x === r.x + r.w) {
-          grid[y][x] = T_WALL;
-        } else {
-          grid[y][x] = T_ROOM;
+    const interior = getRoomInteriorTiles(r);
+    for (const { tx, ty } of interior) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = tx + dx;
+          const ny = ty + dy;
+          if (nx >= 0 && nx < MAP_COLS && ny >= 0 && ny < MAP_ROWS && !isTileInRoom(r, nx, ny)) {
+            grid[ny][nx] = T_WALL;
+          }
         }
       }
+    }
+    for (const { tx, ty } of interior) {
+      grid[ty][tx] = T_ROOM;
     }
     grid[r.door[1]][r.door[0]] = T_DOOR;
     grid[r.bed[1]][r.bed[0]] = T_BED;
@@ -645,7 +764,7 @@ export function createMapGrid() {
 
 export function getRoomAtTile(tx, ty) {
   for (const r of ROOM_DEFS) {
-    if (tx >= r.x && tx < r.x + r.w && ty >= r.y && ty < r.y + r.h) return r;
+    if (isTileInRoom(r, tx, ty)) return r;
     if (tx === r.door[0] && ty === r.door[1]) return r;
   }
   return null;
