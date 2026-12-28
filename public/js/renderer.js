@@ -6,9 +6,9 @@ import {
   HUNTER_DROP_DEFS,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   createMapGrid,
-} from './constants.js?v=20261228-1';
+} from './constants.js?v=20261228-2';
 
-const VER = '20261228-1';
+const VER = '20261228-2';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
@@ -906,7 +906,7 @@ export class GameRenderer {
       ctx.stroke();
 
       ctx.save();
-      ctx.rotate(m.facing - Math.PI / 2);
+      if (Math.cos(m.facing || 0) < -0.1) ctx.scale(-1, 1);
       const scale = 1 + ((m.lv || 1) - 1) * 0.02;
       const sz = Math.min(58, 46 * scale);
       if (img) {
@@ -958,7 +958,7 @@ export class GameRenderer {
 
       ctx.save();
       ctx.globalAlpha = 0.54;
-      ctx.rotate((c.facing || 0) - Math.PI / 2);
+      if (Math.cos(c.facing || 0) < -0.1) ctx.scale(-1, 1);
       const sz = 54;
       if (img) {
         ctx.drawImage(img, -sz / 2, -sz / 2, sz, sz);
@@ -1134,7 +1134,7 @@ export class GameRenderer {
     if (owner && owner.alive && owner.state === 'sleeping') {
       const sbImg = this.images.sleeper_bed;
       if (sbImg) {
-        ctx.drawImage(sbImg, px + 2, py + 1, TILE_SIZE - 4, TILE_SIZE - 4);
+        ctx.drawImage(sbImg, px + TILE_SIZE * 0.15, py + TILE_SIZE * 0.19, TILE_SIZE * 0.70, TILE_SIZE * 0.70);
       } else {
         ctx.fillStyle = '#38302a';
         ctx.beginPath();
@@ -1302,7 +1302,7 @@ export class GameRenderer {
     }
 
     ctx.save();
-    ctx.rotate(s.facing + Math.PI / 2);
+    if (Math.cos(s.facing || 0) < -0.1) ctx.scale(-1, 1);
     const img = this.images.sleeper;
     if (img) {
       ctx.drawImage(img, -24, -24, 48, 48);
@@ -1357,7 +1357,7 @@ export class GameRenderer {
     const angleOffset = -Math.PI / 2;
 
     ctx.save();
-    ctx.rotate(h.facing + angleOffset);
+    if (Math.cos(h.facing || 0) < -0.1) ctx.scale(-1, 1);
     const scale = 1 + (h.lv - 1) * 0.032;
     const size = Math.min(78, 56 * scale);
     if (img) {
