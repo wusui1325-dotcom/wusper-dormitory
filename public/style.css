@@ -74,7 +74,7 @@ html, body {
   padding: calc(24px + var(--safe-t)) calc(20px + var(--safe-r)) calc(24px + var(--safe-b)) calc(20px + var(--safe-l));
   background:
     radial-gradient(ellipse at 50% 20%, rgba(28, 36, 52, 0.65) 0%, rgba(11, 14, 20, 0.96) 72%),
-    url('/assets/floor_hall.jpg?v=20261228-7') center/280px repeat;
+    url('/assets/floor_hall.jpg?v=20261228-8') center/280px repeat;
 }
 
 .screen-game {
@@ -212,7 +212,7 @@ input[type="text"]:focus {
 .lobby-screen {
   background:
     radial-gradient(ellipse at 50% 10%, rgba(28, 37, 54, 0.55) 0%, rgba(10, 13, 19, 0.96) 72%),
-    url('/assets/floor_hall.jpg?v=20261228-7') center/260px repeat;
+    url('/assets/floor_hall.jpg?v=20261228-8') center/260px repeat;
 }
 
 .lobby-header {
@@ -392,7 +392,7 @@ input[type="text"]:focus {
   padding: 0;
   background:
     radial-gradient(ellipse at 50% 15%, rgba(25, 34, 48, 0.65) 0%, rgba(10, 13, 19, 0.97) 75%),
-    url('/assets/floor_hall.jpg?v=20261228-7') center/260px repeat;
+    url('/assets/floor_hall.jpg?v=20261228-8') center/260px repeat;
 }
 
 .pool-header {
@@ -1555,7 +1555,7 @@ input[type="text"]:focus {
 }
 
 /* ==========================================================================
-   Modern Redesigned Lobby, Mode Selection & Duo Matchmaking UI (v20261228-7)
+   Modern Redesigned Lobby, Mode Selection & Duo Matchmaking UI (v20261228-8)
    ========================================================================== */
 
 @keyframes lobbyDrift {
@@ -1590,7 +1590,7 @@ input[type="text"]:focus {
   z-index: -2;
   background:
     linear-gradient(115deg, rgba(8, 11, 19, 0.90) 0%, rgba(11, 16, 28, 0.74) 48%, rgba(8, 11, 19, 0.92) 100%),
-    url('/assets/lobby_bg.jpg?v=20261228-7') center center / cover no-repeat;
+    url('/assets/lobby_bg.jpg?v=20261228-8') center center / cover no-repeat;
   animation: lobbyDrift 26s ease-in-out infinite;
   pointer-events: none;
 }
@@ -2224,4 +2224,595 @@ input[type="text"]:focus {
 .role-grid.single-role {
   grid-template-columns: minmax(0, 420px);
   justify-content: center;
+}
+
+/* ==========================================================================
+   Deep Mobile Portrait Spatial Layout & Ergonomics (v20261228-8)
+   ========================================================================== */
+@media (max-width: 768px) and (orientation: portrait), (max-width: 540px) {
+  /* ---- Screen 1: Nickname ---- */
+  .nickname-screen {
+    padding: calc(18px + var(--safe-t)) calc(14px + var(--safe-r)) calc(24px + var(--safe-b)) calc(14px + var(--safe-l));
+  }
+  .nickname-screen .card {
+    padding: 24px 20px;
+    border-radius: 18px;
+  }
+
+  /* ---- Screen 2: Lobby (Above-the-Fold CTA First + Compact Showcase) ---- */
+  .lobby-screen .lobby-header {
+    position: sticky;
+    top: 0;
+    z-index: 12;
+    padding: calc(10px + var(--safe-t)) calc(12px + var(--safe-r)) 10px calc(12px + var(--safe-l));
+    gap: 8px;
+  }
+  .lobby-brand .brand-mark {
+    font-size: 9px;
+    letter-spacing: 0.16em;
+  }
+  .lobby-brand .brand-sub {
+    font-size: 12px;
+  }
+  .lobby-user .user-pill {
+    padding: 4px 6px 4px 10px;
+    gap: 6px;
+  }
+  .user-caption {
+    display: none;
+  }
+  .user-name {
+    font-size: 12.5px;
+    max-width: 86px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .lobby-stage {
+    align-items: flex-start;
+    padding: 14px calc(14px + var(--safe-r)) calc(26px + var(--safe-b)) calc(14px + var(--safe-l));
+  }
+  .lobby-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  /* Flatten showcase children so CTA Dock appears immediately above the fold */
+  .lobby-showcase {
+    display: contents;
+  }
+  .hero-live-pill {
+    order: 1;
+    padding: 5px 11px;
+    font-size: 11px;
+    gap: 7px;
+  }
+  .hero-display-title {
+    order: 2;
+    font-size: 34px;
+    line-height: 1.08;
+    margin-top: 2px;
+  }
+  .hero-tagline {
+    order: 3;
+    font-size: 13px;
+    line-height: 1.55;
+    margin-bottom: 2px;
+  }
+  .lobby-dock {
+    order: 4;
+    padding: 16px 14px;
+    border-radius: 18px;
+    gap: 12px;
+  }
+  .dock-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .dock-header .section-tag {
+    margin-bottom: 0;
+  }
+  .dock-header h2 {
+    font-size: 17px;
+    margin-bottom: 0;
+  }
+  .dock-header p {
+    display: none;
+  }
+  .dock-actions {
+    gap: 10px;
+  }
+  .launch-card {
+    padding: 14px 15px;
+    border-radius: 14px;
+    gap: 4px;
+  }
+  .launch-title {
+    font-size: 18px;
+  }
+  .launch-desc {
+    font-size: 12px;
+    line-height: 1.42;
+  }
+  .launch-meta span {
+    font-size: 10.5px;
+    padding: 2px 8px;
+  }
+  .dock-mode-preview {
+    padding-top: 10px;
+  }
+
+  /* Compact horizontal VS strip below dock */
+  .hero-versus-strip {
+    order: 5;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .vs-card {
+    padding: 9px 10px;
+    gap: 8px;
+    border-radius: 12px;
+  }
+  .vs-avatar-wrap {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+  }
+  .vs-avatar-wrap img {
+    width: 32px;
+    height: 32px;
+  }
+  .vs-role {
+    font-size: 10px;
+  }
+  .vs-info strong {
+    font-size: 11.5px;
+    line-height: 1.25;
+  }
+  .vs-badge {
+    width: 26px;
+    height: 26px;
+    font-size: 9.5px;
+    align-self: center;
+  }
+
+  .lobby-feature-chips {
+    order: 6;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .feat-chip {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .feat-num {
+    font-size: 11px;
+    min-width: 22px;
+  }
+
+  /* ---- Screen 2M: Mode Selection (Compact Portrait Cards) ---- */
+  .mode-header,
+  .pool-header {
+    position: sticky;
+    top: 0;
+    z-index: 14;
+    padding: calc(10px + var(--safe-t)) calc(12px + var(--safe-r)) 10px calc(12px + var(--safe-l));
+  }
+  .btn-pool-exit {
+    min-width: 68px;
+    min-height: 34px;
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+  .pool-title-group .section-tag {
+    font-size: 10px;
+    margin-bottom: 2px;
+  }
+  .pool-title-group h2 {
+    font-size: 16px;
+  }
+  .pool-badge {
+    min-width: 68px;
+    padding: 5px 10px;
+    font-size: 11.5px;
+  }
+
+  .mode-main {
+    justify-content: flex-start;
+    padding: 12px calc(14px + var(--safe-r)) calc(26px + var(--safe-b)) calc(14px + var(--safe-l));
+    gap: 12px;
+  }
+  .mode-intro {
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .mode-cards-grid {
+    gap: 14px;
+  }
+  .mode-card {
+    border-radius: 16px;
+  }
+  .mode-card-art {
+    aspect-ratio: 21 / 9;
+    max-height: 128px;
+  }
+  .mode-art-badge {
+    top: 10px;
+    left: 10px;
+    padding: 4px 10px;
+    font-size: 10.5px;
+  }
+  .mode-card-body {
+    padding: 13px 15px 15px;
+    gap: 8px;
+  }
+  .mode-card-head h3 {
+    font-size: 19px;
+  }
+  .mode-slot-pill {
+    font-size: 10.5px;
+    padding: 3px 8px;
+  }
+  .mode-card-desc {
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .mode-spec-list {
+    gap: 5px;
+  }
+  .mode-spec-list span {
+    font-size: 10.5px;
+    padding: 3px 8px;
+  }
+  .mode-card-cta {
+    margin-top: 2px;
+    padding: 11px 14px;
+    font-size: 13.5px;
+    min-height: 44px;
+  }
+
+  /* ---- Screen 2B: Match Pool (Sticky Footer + Balanced 2-Col Duo Seats) ---- */
+  .pool-main {
+    justify-content: flex-start;
+    padding: 14px calc(12px + var(--safe-r)) 16px calc(12px + var(--safe-l));
+    gap: 12px;
+  }
+  .pool-seats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .pool-seats-grid.duo-seats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .pool-seats-grid.duo-seats .seat-card {
+    min-height: 132px;
+    padding: 16px 13px;
+  }
+  .pool-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 14;
+    padding: 12px calc(14px + var(--safe-r)) calc(14px + var(--safe-b)) calc(14px + var(--safe-l));
+    flex-direction: column;
+    gap: 8px;
+  }
+  .btn-vote-lg,
+  .btn-ready-lg {
+    width: 100%;
+    max-width: none;
+    min-height: 46px;
+  }
+
+  /* ---- Screen 3: Training Room (Top-Aligned + Horizontal Role Cards) ---- */
+  .training-screen {
+    justify-content: flex-start;
+    padding: calc(14px + var(--safe-t)) calc(12px + var(--safe-r)) calc(24px + var(--safe-b)) calc(12px + var(--safe-l));
+  }
+  .training-screen .card-training {
+    padding: 18px 16px;
+    border-radius: 18px;
+  }
+  .training-screen .subtitle {
+    font-size: 12.5px;
+    margin-bottom: 14px;
+  }
+  .role-grid,
+  .role-grid.single-role {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .role-card {
+    flex-direction: row;
+    text-align: left;
+    align-items: center;
+    padding: 13px 14px;
+    gap: 12px;
+  }
+  .role-preview {
+    width: 52px;
+    height: 52px;
+    flex-shrink: 0;
+  }
+  .role-title {
+    font-size: 15px;
+    margin-bottom: 3px;
+  }
+  .role-desc {
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
+  .difficulty-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .segmented {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .training-actions {
+    display: grid;
+    grid-template-columns: 1fr 1.35fr;
+    gap: 10px;
+  }
+  .training-actions .btn {
+    min-height: 46px;
+  }
+
+  /* ---- Screen 4: In-Game Portrait HUD (Zero Overlap with Minimap) ---- */
+  .hud-top {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding: calc(6px + var(--safe-t)) calc(8px + var(--safe-r)) 4px calc(8px + var(--safe-l));
+    gap: 5px;
+  }
+  /* Row 1: Full-width compact phase & alive bar */
+  .hud-center {
+    order: -2;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 11px;
+    border-radius: 10px;
+    min-height: 30px;
+  }
+  .phase-banner {
+    font-size: 12.5px;
+  }
+  .phase-sub {
+    font-size: 11px;
+  }
+
+  /* Row 2: Full-width right-aligned compact utility toolbar (never wraps) */
+  .hud-right {
+    order: -1;
+    width: 100%;
+    justify-content: flex-end;
+    gap: 5px;
+  }
+  .btn-hud {
+    padding: 4px 9px;
+    font-size: 11px;
+    min-height: 28px;
+    border-radius: 8px;
+  }
+  .btn-hud-sq {
+    width: 28px;
+    padding: 0;
+  }
+
+  /* Row 3 Left: Compact status card; Row 3 Right is strictly reserved for Canvas Minimap */
+  .hud-status-card {
+    order: 0;
+    width: calc(100vw - 126px);
+    max-width: 232px;
+    min-width: 186px;
+    padding: 7px 9px;
+    gap: 5px;
+    border-radius: 12px;
+  }
+  .status-head {
+    gap: 6px;
+  }
+  .badge {
+    font-size: 10.5px;
+    padding: 2px 7px;
+  }
+  .status-room-tag {
+    font-size: 10.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .status-res-grid {
+    gap: 5px;
+  }
+  .res-box {
+    padding: 4px 7px;
+    border-radius: 8px;
+  }
+  .res-lbl {
+    font-size: 10px;
+  }
+  .res-rate {
+    font-size: 10px;
+  }
+  .res-num {
+    font-size: 15.5px;
+  }
+  .door-hp-box {
+    padding: 5px 7px;
+    border-radius: 8px;
+  }
+  .door-hp-lbl,
+  .door-hp-val {
+    font-size: 10.5px;
+  }
+  .hunter-stat-grid {
+    gap: 4px;
+  }
+  .hstat-box {
+    padding: 4px 6px;
+  }
+  .hstat-box strong {
+    font-size: 12px;
+  }
+  .hunter-passive-bar {
+    font-size: 10px;
+    padding: 4px 7px;
+  }
+
+  /* Combat feed tucked cleanly below status card, capped at 3 items */
+  .combat-feed {
+    top: calc(198px + var(--safe-t));
+    left: calc(8px + var(--safe-l));
+    max-width: calc(100vw - 134px);
+    gap: 4px;
+  }
+  .feed-item {
+    font-size: 10.5px;
+    padding: 4px 8px;
+    border-radius: 7px;
+  }
+  .feed-item:nth-child(n+4) {
+    display: none;
+  }
+
+  .game-toast {
+    top: calc(76px + var(--safe-t));
+    font-size: 12px;
+    padding: 6px 14px;
+  }
+
+  /* Bottom-Left Joystick & Bottom-Right FABs */
+  .joystick-zone {
+    width: min(46vw, 190px);
+    height: min(32vh, 185px);
+  }
+  .joystick-base {
+    left: 16px;
+    bottom: 16px;
+    width: 94px;
+    height: 94px;
+  }
+  .joystick-ring {
+    width: 54px;
+    height: 54px;
+  }
+  .joystick-knob {
+    width: 38px;
+    height: 38px;
+  }
+
+  .fab-cluster {
+    right: calc(12px + var(--safe-r));
+    bottom: calc(16px + var(--safe-b));
+    gap: 8px;
+  }
+  .fab-btn {
+    width: 68px;
+    height: 68px;
+  }
+  .fab-ico {
+    width: 24px;
+    height: 24px;
+  }
+  .fab-lbl {
+    font-size: 10px;
+  }
+  .fab-sub {
+    font-size: 9.5px;
+  }
+
+  /* Hunter 5-skill compact 3-column cluster */
+  .fab-hunter-grid {
+    grid-template-columns: repeat(3, auto);
+    gap: 7px;
+  }
+  .fab-hunter-grid .fab-btn {
+    width: 56px;
+    height: 56px;
+  }
+  .fab-hunter-grid .fab-ico {
+    width: 20px;
+    height: 20px;
+  }
+  .fab-hunter-grid .fab-lbl {
+    font-size: 9.5px;
+  }
+  .fab-revive-stack {
+    right: calc(12px + var(--safe-r));
+    bottom: calc(152px + var(--safe-b));
+  }
+  .fab-revive-btn {
+    padding: 7px 12px;
+    font-size: 12px;
+  }
+
+  .floating-hint {
+    bottom: calc(118px + var(--safe-b));
+    font-size: 11px;
+    padding: 6px 12px;
+    max-width: 86vw;
+  }
+
+  /* Native Mobile Bottom-Sheet Build / Upgrade Modal */
+  .tile-modal {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 52dvh;
+    border-radius: 20px 20px 0 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    padding-bottom: var(--safe-b);
+    box-shadow: 0 -18px 44px rgba(0, 0, 0, 0.72);
+  }
+  .tile-modal::before {
+    content: '';
+    display: block;
+    width: 38px;
+    height: 4px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.22);
+    margin: 8px auto 2px;
+    flex-shrink: 0;
+  }
+  .tile-modal-header {
+    padding: 8px 16px 10px;
+  }
+  .tile-modal-body {
+    padding: 10px 12px 14px;
+    gap: 7px;
+  }
+  .build-item {
+    min-height: 58px;
+    padding: 9px 10px;
+    gap: 9px;
+  }
+  .btn-build-act {
+    min-width: 60px;
+    min-height: 40px;
+    font-size: 12.5px;
+  }
+  .branch-grid {
+    grid-template-columns: 1fr;
+  }
 }

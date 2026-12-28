@@ -7,9 +7,9 @@ import {
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   normalizeGameMode, getRoomDefsForMode, getRoomBedCoords,
   createMapGrid, isTileInRoom, getRoomInteriorTiles,
-} from './constants.js?v=20261228-7';
+} from './constants.js?v=20261228-8';
 
-const VER = '20261228-7';
+const VER = '20261228-8';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
@@ -1455,11 +1455,17 @@ export class GameRenderer {
   }
 
   drawMinimap(ctx, vw, state, myPlayerId) {
+    const isPortraitPhone = vw <= 768 && this.vh > vw;
     const compact = vw < 768;
-    const mw = compact ? 120 : 168;
+    const safeTop = (typeof getComputedStyle !== 'undefined')
+      ? (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-t')) || 0)
+      : 0;
+    const mw = isPortraitPhone
+      ? Math.min(108, Math.max(88, Math.round(vw * 0.27)))
+      : (compact ? 120 : 168);
     const mh = Math.round(mw * (MAP_ROWS / MAP_COLS));
-    const mx = vw - mw - (compact ? 10 : 14);
-    const my = compact ? 92 : 62;
+    const mx = vw - mw - (isPortraitPhone ? 8 : (compact ? 10 : 14));
+    const my = isPortraitPhone ? Math.round(80 + safeTop) : (compact ? 92 : 62);
 
     ctx.save();
     ctx.fillStyle = 'rgba(14, 17, 21, 0.88)';
