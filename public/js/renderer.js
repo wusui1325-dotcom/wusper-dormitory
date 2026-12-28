@@ -7,9 +7,9 @@ import {
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   normalizeGameMode, getRoomDefsForMode, getRoomBedCoords,
   createMapGrid, isTileInRoom, getRoomInteriorTiles,
-} from './constants.js?v=20261228-9';
+} from './constants.js?v=20261228-10';
 
-const VER = '20261228-9';
+const VER = '20261228-10';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
@@ -256,14 +256,14 @@ export class GameRenderer {
   _rebuildInteriorCache() {
     this.roomInteriorCache.clear();
     for (const def of this.roomDefs) {
-      this.roomInteriorCache.set(def.id, this.getCachedInteriorTiles(def));
+      this.roomInteriorCache.set(def.id, getRoomInteriorTiles(def));
     }
   }
 
   getCachedInteriorTiles(def) {
     let tiles = this.roomInteriorCache.get(def.id);
     if (!tiles) {
-      tiles = this.getCachedInteriorTiles(def);
+      tiles = getRoomInteriorTiles(def);
       this.roomInteriorCache.set(def.id, tiles);
     }
     return tiles;

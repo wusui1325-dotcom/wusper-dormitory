@@ -3,10 +3,10 @@ import {
   BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, TURRET_BRANCHES, TURRET_BRANCH_UNLOCK_LV, getTurretEffectiveStats, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
   GADGET_DEFS, MYSTERY_BOX_COST, HUNTER_PASSIVES,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterTitle,
-} from './constants.js?v=20261228-9';
-import { GameEngine } from './engine.js?v=20261228-9';
-import { GameRenderer } from './renderer.js?v=20261228-9';
-import { sound } from './audio.js?v=20261228-9';
+} from './constants.js?v=20261228-10';
+import { GameEngine } from './engine.js?v=20261228-10';
+import { GameRenderer } from './renderer.js?v=20261228-10';
+import { sound } from './audio.js?v=20261228-10';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1418,7 +1418,7 @@ function renderBedPanel(container, me, room, bedObj = null, state = null) {
   const curSprite = getBedSpriteKey(bedLv);
   const nextSprite = (isMyBed && next) ? getBedSpriteKey(bedLv + 1) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-9" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-10" alt="" title="升級後新外觀" />`
     : '';
 
   if (!isMyBed) {
@@ -1428,7 +1428,7 @@ function renderBedPanel(container, me, room, bedObj = null, state = null) {
     box.className = 'upgrade-box';
     box.innerHTML = `
       <div class="upgrade-head">
-        <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-9" alt="" /></div>
+        <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-10" alt="" /></div>
         <div class="upgrade-meta">
           <strong>${mateLabel} (Lv.${bedLv})</strong>
           <div>獨立產出：${mate && mate.alive ? `+${cur.gps} 金/秒（匯入共用金庫）` : '無人使用中'}</div>
@@ -1457,7 +1457,7 @@ function renderBedPanel(container, me, room, bedObj = null, state = null) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-9" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-10" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${cur.name} (Lv.${bedLv})</strong>
         <div>獨立產出：+${cur.gps} 金/秒${room.hasGrave ? '（聚財 +20%）' : ''}${room.isDuo ? ' · 匯入雙人共用金庫' : ''}</div>
@@ -1486,7 +1486,7 @@ function renderDoorPanel(container, me, room) {
   const curSprite = room.doorBroken ? 'door_broken' : getDoorSpriteKey(room.doorLv);
   const nextSprite = next ? getDoorSpriteKey(room.doorBroken ? 1 : (room.doorLv + 1)) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-9" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-10" alt="" title="升級後新外觀" />`
     : '';
 
   const curHp = Math.ceil(room.doorHp);
@@ -1521,7 +1521,7 @@ function renderDoorPanel(container, me, room) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-9" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-10" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${room.doorBroken ? '破損門框' : `${cur.name} (Lv.${room.doorLv})`}</strong>
         <div>剩餘血量：${room.doorBroken ? '已摧毀' : `${curHp} / ${maxHp} (${Math.round(pct)}%)`}</div>
@@ -1570,28 +1570,28 @@ function renderBuildList(container, tx, ty, me, room, tabsEl) {
       label: '基礎設施',
       items: [
         {
-          type: 'turret', name: '防禦炮台', img: '/assets/turret.png?v=20261228-9',
+          type: 'turret', name: '防禦炮台', img: '/assets/turret.png?v=20261228-10',
           cost: `${TURRET_LEVELS[1].costGold} 金`,
           desc: `自動鎖定射擊（傷害 ${TURRET_LEVELS[1].dmg}，Lv.4 解鎖分支）`,
           can: me.gold >= TURRET_LEVELS[1].costGold,
           btnLabel: me.gold >= TURRET_LEVELS[1].costGold ? '建造' : '不足',
         },
         {
-          type: 'console', name: '遊戲機', img: '/assets/console.png?v=20261228-9',
+          type: 'console', name: '遊戲機', img: '/assets/console.png?v=20261228-10',
           cost: `${CONSOLE_LEVELS[1].costGold} 金`,
           desc: room.bedLv < 4 ? '需床鋪 Lv.4 解鎖' : '持續產出電力（5 階進化）',
           can: room.bedLv >= 4 && me.gold >= CONSOLE_LEVELS[1].costGold,
           btnLabel: room.bedLv < 4 ? '未解鎖' : (me.gold >= CONSOLE_LEVELS[1].costGold ? '建造' : '不足'),
         },
         {
-          type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png?v=20261228-9',
+          type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png?v=20261228-10',
           cost: `${REPAIR_LEVELS[1].costPower} 電`,
           desc: '每秒自動修復房門 1.6%（最高 2.8%）',
           can: repairCount < 4 && me.power >= REPAIR_LEVELS[1].costPower,
           btnLabel: repairCount >= 4 ? '已滿' : (me.power >= REPAIR_LEVELS[1].costPower ? '建造' : '不足'),
         },
         {
-          type: 'mine', name: '銅礦機', img: '/assets/mine.png?v=20261228-9',
+          type: 'mine', name: '銅礦機', img: '/assets/mine.png?v=20261228-10',
           cost: `${MINE_LEVELS[1].costPower} 電`,
           desc: '每秒產 +12 金，可升鑽石礦機',
           can: me.power >= MINE_LEVELS[1].costPower,
@@ -1606,7 +1606,7 @@ function renderBuildList(container, tx, ty, me, room, tabsEl) {
         const built = room.buildings.some(b => b.type === g.id);
         const can = !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0);
         return {
-          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-9`,
+          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-10`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can,
@@ -1621,7 +1621,7 @@ function renderBuildList(container, tx, ty, me, room, tabsEl) {
         const built = room.buildings.some(b => b.type === g.id);
         const can = !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0);
         return {
-          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-9`,
+          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-10`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can,
@@ -1636,7 +1636,7 @@ function renderBuildList(container, tx, ty, me, room, tabsEl) {
         const built = room.buildings.some(b => b.type === g.id);
         const can = !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0);
         return {
-          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-9`,
+          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-10`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can,
@@ -1764,7 +1764,7 @@ function renderUpgradePanel(container, b, me, room) {
   const curSprite = getBuildingSpriteKey(b.type, b.lv, b.branch);
   const nextSprite = next ? getBuildingSpriteKey(b.type, b.lv + 1, b.branch) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-9" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-10" alt="" title="升級後新外觀" />`
     : '';
 
   const canRollMystery = b.type === 'mystery_box' && room.mysteryCd <= 0 && me.gold >= MYSTERY_BOX_COST;
@@ -1774,7 +1774,7 @@ function renderUpgradePanel(container, b, me, room) {
 
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-9" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-10" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${title}</strong>
         <div>${statDesc}</div>
@@ -1826,7 +1826,7 @@ function renderUpgradePanel(container, b, me, room) {
         card.className = 'branch-card';
         card.innerHTML = `
           <div class="branch-card-head">
-            <img src="/assets/${br.sprite}.png?v=20261228-9" alt="" />
+            <img src="/assets/${br.sprite}.png?v=20261228-10" alt="" />
             <strong>${br.name}</strong>
           </div>
           <div class="branch-card-desc">${br.desc}</div>
@@ -1877,7 +1877,7 @@ function renderDeadBuildingPanel(container, b, room) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-9" alt="" /></div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-10" alt="" /></div>
       <div class="upgrade-meta">
         <strong>${name}</strong>
         <div>此房間原主人已陣亡，你可以手動變賣該設施回收資源。</div>
