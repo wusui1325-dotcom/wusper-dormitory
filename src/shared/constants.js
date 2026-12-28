@@ -22,8 +22,10 @@ export const GAME_MODES = {
     defaultAiDiff: 'normal',
     forceAiDiff: null,
     allowHunterVote: true,
+    hunterCount: 1,
     allowHunterRole: true,
     onlineAllSleepers: false,
+    onlineAllHunters: false,
     art: '/assets/mode_classic.jpg',
     desc: '經典 7 人非對稱生存對抗。1 名玩家化身獵夢者，其餘玩家與 AI 組成 6 人躺平陣容各自守房發育。',
     tags: ['最多 7 人匹配', '投票 / 隨機獵夢者', '12 間獨立宿舍'],
@@ -36,20 +38,44 @@ export const GAME_MODES = {
     maxPoolSlots: 2,
     minPoolPlayers: 2,
     sleeperCount: 6,
+    hunterCount: 1,
     defaultAiDiff: 'normal',
     forceAiDiff: null,
     roommateAiDiff: 'hard',
     allowHunterVote: false,
     allowHunterRole: false,
     onlineAllSleepers: true,
+    onlineAllHunters: false,
     art: '/assets/mode_duo.jpg',
     desc: '固定改版地圖！開局直接位於 C1 雙人合租大宅雙床上，資源與建築共用、各自床鋪獨立產出；人機訓練室友自動為進階 AI。',
     tags: ['雙人專屬匹配池', '開局直入雙人房床上', '室友進階 AI · 資源共用'],
   },
+  duo_hunter: {
+    id: 'duo_hunter',
+    name: '雙人獵夢者',
+    enName: 'DUO HUNTERS',
+    badge: '雙獵夢者異地夾擊 · 2V6 狩獵',
+    maxPoolSlots: 2,
+    minPoolPlayers: 2,
+    sleeperCount: 6,
+    hunterCount: 2,
+    defaultAiDiff: 'normal',
+    forceAiDiff: null,
+    partnerHunterAiDiff: 'hard',
+    allowHunterVote: false,
+    allowHunterRole: true,
+    onlineAllSleepers: false,
+    onlineAllHunters: true,
+    art: '/assets/mode_duo_hunter.jpg',
+    desc: '兩名獵夢者從不同禁區同時出擊！線上匹配為 2 人專屬池聯手狩獵；人機訓練另一名獵夢者固定為進階 AI，其餘規則如常。',
+    tags: ['2 人獨立匹配池', '雙獵夢者異地出生', '搭檔自動進階 AI'],
+  },
 };
 
 export function normalizeGameMode(mode) {
-  return mode === 'duo' ? 'duo' : 'classic';
+  if (mode === 'duo') return 'duo';
+  if (mode === 'duo_hunter') return 'duo_hunter';
+  return 'classic';
 }
 
 export const DUO_ROOM_ID = 5;
@@ -455,7 +481,7 @@ export const GADGET_DEFS = {
     id: 'mystery_box',
     category: 'blacktech',
     name: '神秘魔盒',
-    desc: '點擊花費 20 金抽獎：16 種千奇百怪驚喜（免費建築、天降落雷、全場散財、冷凍洩漏、跳電補償等，冷卻 25 秒）',
+    desc: '點擊花費 20 金抽獎：28 種千奇百怪驚喜（免費高科技/建築、炮台專精、房門直升、礦脈爆發、倀鬼淨化、天降落雷等，冷卻 25 秒）',
     costGold: 32,
     costPower: 0,
     maxPerRoom: 1,

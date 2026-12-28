@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Noto+Serif+TC:wght@600;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/style.css?v=20261228-8" />
+  <link rel="stylesheet" href="/style.css?v=20261228-9" />
 </head>
 <body>
   <!-- Screen 1: First-Entry Nickname -->
@@ -54,7 +54,7 @@
         <div class="lobby-showcase">
           <div class="hero-live-pill">
             <span class="live-dot"></span>
-            <span>全新雙人合租模式上線 · 獨立匹配池</span>
+            <span>雙人合租 & 雙人獵夢者模式上線 · 獨立匹配池</span>
           </div>
 
           <h1 class="title-serif hero-display-title">猛鬼宿舍</h1>
@@ -66,7 +66,7 @@
           <div class="hero-versus-strip">
             <div class="vs-card vs-sleeper">
               <div class="vs-avatar-wrap">
-                <img src="/assets/sleeper.png?v=20261228-8" alt="躺平者" />
+                <img src="/assets/sleeper.png?v=20261228-9" alt="躺平者" />
               </div>
               <div class="vs-info">
                 <span class="vs-role">躺平者陣營</span>
@@ -76,7 +76,7 @@
             <div class="vs-badge">VS</div>
             <div class="vs-card vs-hunter">
               <div class="vs-avatar-wrap">
-                <img src="/assets/hunter.png?v=20261228-8" alt="獵夢者" />
+                <img src="/assets/hunter.png?v=20261228-9" alt="獵夢者" />
               </div>
               <div class="vs-info">
                 <span class="vs-role">獵夢者陣營</span>
@@ -97,7 +97,7 @@
               <span class="feat-num">02</span>
               <div>
                 <strong>全設施獨立進化</strong>
-                <span>炮台分支專精 · 神秘魔盒 16 種奇遇</span>
+                <span>炮台分支專精 · 神秘魔盒 28 種奇遇</span>
               </div>
             </div>
             <div class="feat-chip">
@@ -151,6 +151,7 @@
             <div class="preview-pills">
               <span class="mode-mini-pill">經典模式 · 1v6</span>
               <span class="mode-mini-pill is-new">雙人模式 · 合租大宅</span>
+              <span class="mode-mini-pill is-crimson">雙人獵夢者 · 2v6</span>
             </div>
           </div>
         </aside>
@@ -178,7 +179,7 @@
         <!-- Classic Mode Card -->
         <button id="btn-pick-mode-classic" class="mode-card" type="button" data-mode="classic">
           <div class="mode-card-art">
-            <img src="/assets/mode_classic.jpg?v=20261228-8" alt="經典模式" />
+            <img src="/assets/mode_classic.jpg?v=20261228-9" alt="經典模式" />
             <div class="mode-card-art-fade"></div>
             <span class="mode-art-badge">1v6 非對稱對抗</span>
           </div>
@@ -205,7 +206,7 @@
         <!-- Duo Mode Card -->
         <button id="btn-pick-mode-duo" class="mode-card mode-card-duo" type="button" data-mode="duo">
           <div class="mode-card-art">
-            <img src="/assets/mode_duo.jpg?v=20261228-8" alt="雙人模式" />
+            <img src="/assets/mode_duo.jpg?v=20261228-9" alt="雙人模式" />
             <div class="mode-card-art-fade"></div>
             <span class="mode-art-badge badge-duo">NEW · 雙人合租</span>
           </div>
@@ -225,6 +226,34 @@
             </div>
             <div class="mode-card-cta cta-duo">
               <span id="mode-duo-cta-text">進入雙人模式</span>
+              <span aria-hidden="true">→</span>
+            </div>
+          </div>
+        </button>
+
+        <!-- Duo Hunter Mode Card -->
+        <button id="btn-pick-mode-duo-hunter" class="mode-card mode-card-hunter" type="button" data-mode="duo_hunter">
+          <div class="mode-card-art">
+            <img src="/assets/mode_duo_hunter.jpg?v=20261228-9" alt="雙人獵夢者" />
+            <div class="mode-card-art-fade"></div>
+            <span class="mode-art-badge badge-hunter">NEW · 2v6 雙鬼夾擊</span>
+          </div>
+          <div class="mode-card-body">
+            <div class="mode-card-head">
+              <h3>雙人獵夢者</h3>
+              <span id="mode-duo-hunter-slot-tag" class="mode-slot-pill pill-hunter">2 人獨立匹配池</span>
+            </div>
+            <p class="mode-card-desc">
+              兩名獵夢者從不同禁區同時出擊！線上匹配由 2 名玩家化身雙鬼聯手狩獵；人機訓練另一名獵夢者自動為進階 AI，其餘規則如常。
+            </p>
+            <div class="mode-spec-list spec-hunter">
+              <span>雙獵夢者異地出生</span>
+              <span>2 人專屬匹配池</span>
+              <span>搭檔自動進階 AI</span>
+              <span>經典宿舍地圖</span>
+            </div>
+            <div class="mode-card-cta cta-hunter">
+              <span id="mode-duo-hunter-cta-text">進入雙人獵夢者</span>
               <span aria-hidden="true">→</span>
             </div>
           </div>
@@ -272,13 +301,13 @@
 
       <div id="training-role-grid" class="role-grid">
         <button id="role-pick-sleeper" class="role-card selected" type="button" data-role="sleeper">
-          <img src="/assets/sleeper.png?v=20261228-8" alt="躺平者" class="role-preview" />
+          <img src="/assets/sleeper.png?v=20261228-9" alt="躺平者" class="role-preview" />
           <div class="role-title">躺平者</div>
           <div id="role-desc-sleeper" class="role-desc">開局尋找宿舍上床關門，靠床鋪與礦機累積金幣與電力，建造炮台、維修台與高科技設施擊殺獵夢者。</div>
         </button>
 
         <button id="role-pick-hunter" class="role-card" type="button" data-role="hunter">
-          <img src="/assets/hunter.png?v=20261228-8" alt="獵夢者" class="role-preview" />
+          <img src="/assets/hunter.png?v=20261228-9" alt="獵夢者" class="role-preview" />
           <div class="role-title">獵夢者</div>
           <div id="role-desc-hunter" class="role-desc">30 秒解除禁錮後於邊緣出擊，攻擊房門與擊殺宿友累積經驗升級，施放狂暴與震懾摧毀所有防線。</div>
         </button>
@@ -401,7 +430,7 @@
     <!-- Bottom-Right Circular Action Buttons (No Bottom Bar) -->
     <div id="fab-sleeper" class="fab-cluster hidden">
       <button id="act-repair-door" class="fab-btn fab-repair" type="button" title="緊急維修房門 (空白鍵)">
-        <img src="/assets/repair.png?v=20261228-8" alt="" class="fab-ico" />
+        <img src="/assets/repair.png?v=20261228-9" alt="" class="fab-ico" />
         <span class="fab-lbl">緊急維修</span>
         <span id="lbl-repair-cd" class="fab-sub">就緒</span>
       </button>
@@ -410,27 +439,27 @@
     <div id="fab-hunter-revive" class="fab-revive-stack hidden"></div>
     <div id="fab-hunter" class="fab-cluster fab-hunter-grid hidden">
       <button id="act-skill-frenzy" class="fab-btn fab-crimson" type="button" title="猛鬼狂暴 [Q]：大幅提升攻速與破門傷害">
-        <img src="/assets/drop_axe.png?v=20261228-8" alt="" class="fab-ico" />
+        <img src="/assets/drop_axe.png?v=20261228-9" alt="" class="fab-ico" />
         <span class="fab-lbl">狂暴</span>
         <span id="lbl-frenzy-cd" class="fab-sub">就緒</span>
       </button>
       <button id="act-skill-shock" class="fab-btn fab-crimson" type="button" title="猛鬼震懾 [E]：癱瘓周圍敵方炮台">
-        <img src="/assets/coil.png?v=20261228-8" alt="" class="fab-ico" />
+        <img src="/assets/coil.png?v=20261228-9" alt="" class="fab-ico" />
         <span class="fab-lbl">震懾</span>
         <span id="lbl-shock-cd" class="fab-sub">就緒</span>
       </button>
       <button id="act-skill-shadow" class="fab-btn fab-crimson" type="button" title="暗影突襲 [R]：移速 +42%、免疫控制與 25% 減傷">
-        <img src="/assets/drop_cloak.png?v=20261228-8" alt="" class="fab-ico" />
+        <img src="/assets/drop_cloak.png?v=20261228-9" alt="" class="fab-ico" />
         <span class="fab-lbl">暗影</span>
         <span id="lbl-shadow-cd" class="fab-sub">就緒</span>
       </button>
       <button id="act-skill-siphon" class="fab-btn fab-crimson" type="button" title="嗜血汲取 [F]：立即回血 16% 並附帶攻門吸血">
-        <img src="/assets/drop_vamp.png?v=20261228-8" alt="" class="fab-ico" />
+        <img src="/assets/drop_vamp.png?v=20261228-9" alt="" class="fab-ico" />
         <span class="fab-lbl">汲取</span>
         <span id="lbl-siphon-cd" class="fab-sub">就緒</span>
       </button>
       <button id="act-skill-clone" class="fab-btn fab-crimson" type="button" title="虛影分身 [G]：召喚 35% 血量 / 35% 攻擊 / 78% 移速虛影自動行動 20 秒">
-        <img src="/assets/hunter.png?v=20261228-8" alt="" class="fab-ico" />
+        <img src="/assets/hunter.png?v=20261228-9" alt="" class="fab-ico" />
         <span class="fab-lbl">分身</span>
         <span id="lbl-clone-cd" class="fab-sub">就緒</span>
       </button>
@@ -442,6 +471,7 @@
         <strong id="tile-modal-title">建造設施</strong>
         <button id="tile-modal-close" class="btn-icon-close" type="button">關閉</button>
       </div>
+      <div id="tile-modal-tabs" class="build-tabs-bar hidden" role="tablist"></div>
       <div id="tile-modal-body" class="tile-modal-body"></div>
     </div>
 
@@ -460,6 +490,6 @@
     </div>
   </section>
 
-  <script type="module" src="/js/app.js?v=20261228-8"></script>
+  <script type="module" src="/js/app.js?v=20261228-9"></script>
 </body>
 </html>

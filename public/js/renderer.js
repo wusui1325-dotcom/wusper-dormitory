@@ -7,9 +7,9 @@ import {
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   normalizeGameMode, getRoomDefsForMode, getRoomBedCoords,
   createMapGrid, isTileInRoom, getRoomInteriorTiles,
-} from './constants.js?v=20261228-8';
+} from './constants.js?v=20261228-9';
 
-const VER = '20261228-8';
+const VER = '20261228-9';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
@@ -108,6 +108,13 @@ export class GameRenderer {
     this.vw = window.innerWidth;
     this.vh = window.innerHeight;
     this.dpr = 1;
+    this.safeTop = 0;
+    this.minimapRect = { x: 0, y: 0, w: 0, h: 0 };
+    this.minimapDragging = false;
+    this.roomInteriorCache = new Map();
+    this._rebuildInteriorCache();
+    this._frameCount = 0;
+    this._seenSmoothKeys = new Set();
 
     // Offscreen pre-rendered static map (hallway + room floors + 350+ walls + 4 heal zones)
     // Drawn as ONE single blit per frame for rock-solid 120fps
@@ -246,12 +253,29 @@ export class GameRenderer {
     this.staticMapDirty = false;
   }
 
+  _rebuildInteriorCache() {
+    this.roomInteriorCache.clear();
+    for (const def of this.roomDefs) {
+      this.roomInteriorCache.set(def.id, this.getCachedInteriorTiles(def));
+    }
+  }
+
+  getCachedInteriorTiles(def) {
+    let tiles = this.roomInteriorCache.get(def.id);
+    if (!tiles) {
+      tiles = this.getCachedInteriorTiles(def);
+      this.roomInteriorCache.set(def.id, tiles);
+    }
+    return tiles;
+  }
+
   setGameMode(mode) {
     const norm = normalizeGameMode(mode);
     if (norm === this.gameMode) return;
     this.gameMode = norm;
     this.roomDefs = getRoomDefsForMode(this.gameMode);
     this.grid = createMapGrid(this.gameMode);
+    this._rebuildInteriorCache();
     this.staticMapDirty = true;
   }
 
@@ -265,7 +289,7 @@ export class GameRenderer {
     if (!amt || amt <= 0) return;
     this.popAnims.set(`${tx},${ty}`, { t: 0, dur: 0.34 });
     // Avoid unbounded buildup if tab was backgrounded
-    if (this.incomeFloaters.length > 60) this.incomeFloaters.shift();
+    if (this.incomeFloaters.length > 36) this.incomeFloaters.shift();
     this.incomeFloaters.push({
       x: (tx + 0.84) * TILE_SIZE,
       y: (ty + 0.16) * TILE_SIZE,
@@ -296,6 +320,7 @@ export class GameRenderer {
   }
 
   getSmoothXY(key, x, y, dt) {
+    this._seenSmoothKeys.add(key);
     let cur = this.smoothPos.get(key);
     if (!cur || Math.hypot(x - cur.x, y - cur.y) > 180) {
       cur = { x, y, angle: 0 };
@@ -314,6 +339,7 @@ export class GameRenderer {
   }
 
   addFloater(x, y, text, color = '#e6e1d6') {
+    if (this.floaters.length >= 40) this.floaters.shift();
     this.floaters.push({ x, y, text, color, life: 1.15, maxLife: 1.15 });
   }
 
@@ -339,7 +365,7 @@ export class GameRenderer {
       life: dur,
       maxLife: dur,
     });
-    if (this.slashes.length > 36) this.slashes.shift();
+    if (this.slashes.length > 24) this.slashes.shift();
   }
 
   triggerDoorHit(roomId, px, py, dmg, isCrit = false) {
@@ -371,8 +397,9 @@ export class GameRenderer {
         maxLife: life,
       });
     }
-    if (this.particles.length > 260) {
-      this.particles.splice(0, this.particles.length - 260);
+    const maxParticles = this.vw <= 768 ? 130 : 200;
+    if (this.particles.length > maxParticles) {
+      this.particles.splice(0, this.particles.length - maxParticles);
     }
   }
 
@@ -380,13 +407,16 @@ export class GameRenderer {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     if (w <= 0 || h <= 0) return;
-    const maxDpr = w <= 1024 ? 1.5 : 2;
+    const maxDpr = w <= 640 ? 1.25 : (w <= 1024 ? 1.5 : 2);
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     const cw = Math.floor(w * dpr);
     const ch = Math.floor(h * dpr);
     this.vw = w;
     this.vh = h;
     this.dpr = dpr;
+    if (typeof getComputedStyle !== 'undefined') {
+      this.safeTop = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-t')) || 0;
+    }
     if (this.canvas.width !== cw || this.canvas.height !== ch) {
       this.canvas.width = cw;
       this.canvas.height = ch;
@@ -404,6 +434,21 @@ export class GameRenderer {
   centerOn(wx, wy) {
     this.cam.x = Math.max(0, Math.min(WORLD_W, wx));
     this.cam.y = Math.max(0, Math.min(WORLD_H, wy));
+  }
+
+  isPointInMinimap(sx, sy) {
+    const r = this.minimapRect;
+    if (!r || r.w <= 0 || r.h <= 0) return false;
+    const pad = this.vw <= 768 ? 5 : 2;
+    return sx >= r.x - pad && sx <= r.x + r.w + pad && sy >= r.y - pad && sy <= r.y + r.h + pad;
+  }
+
+  minimapToWorld(sx, sy) {
+    const r = this.minimapRect;
+    if (!r || r.w <= 0 || r.h <= 0) return { x: this.cam.x, y: this.cam.y };
+    const nx = Math.max(0, Math.min(1, (sx - r.x) / r.w));
+    const ny = Math.max(0, Math.min(1, (sy - r.y) / r.h));
+    return { x: nx * WORLD_W, y: ny * WORLD_H };
   }
 
   canUpgradeBuilding(b, me, room) {
@@ -473,6 +518,8 @@ export class GameRenderer {
     const ctx = this.ctx;
     const vw = this.vw;
     const vh = this.vh;
+    this._frameCount++;
+    this._seenSmoothKeys.clear();
 
     for (let i = this.floaters.length - 1; i >= 0; i--) {
       const f = this.floaters[i];
@@ -523,8 +570,18 @@ export class GameRenderer {
       let target = null;
       let key = null;
       if (myRole === 'hunter') {
-        target = state.hunter;
-        key = 'hunter';
+        const huntersList = (state.hunters && state.hunters.length > 0) ? state.hunters : (state.hunter ? [state.hunter] : []);
+        const myH = huntersList.find(h => h.id === myPlayerId) || state.hunter;
+        if (myH && myH.alive) {
+          target = myH;
+          key = 'h_' + myH.id;
+        } else {
+          const aliveH = huntersList.find(h => h.alive);
+          if (aliveH) {
+            target = aliveH;
+            key = 'h_' + aliveH.id;
+          }
+        }
       } else {
         const slp = state.sleepers.find(s => s.id === myPlayerId);
         if (slp && !slp.alive && state.minions) {
@@ -579,7 +636,9 @@ export class GameRenderer {
     }
 
     // 2. Dynamic room overlays, grid, selection & labels (viewport culled)
-    const mySleeper = state.sleepers.find(s => s.id === myPlayerId);
+    const sleeperById = new Map();
+    for (const s of state.sleepers) sleeperById.set(s.id, s);
+    const mySleeper = sleeperById.get(myPlayerId) || null;
     const showUpgradeHighlights = !!(mySleeper && mySleeper.alive && mySleeper.state === 'sleeping');
     const upPulse = 0.5 + 0.5 * Math.sin(state.elapsed * 4.5);
 
@@ -602,7 +661,7 @@ export class GameRenderer {
         ctx.fillStyle = 'rgba(10, 12, 16, 0.34)';
       }
       if (hasInnerWalls) {
-        for (const { tx, ty } of getRoomInteriorTiles(def)) {
+        for (const { tx, ty } of this.getCachedInteriorTiles(def)) {
           ctx.fillRect(tx * TILE_SIZE, ty * TILE_SIZE, TILE_SIZE, TILE_SIZE);
         }
       } else {
@@ -615,7 +674,7 @@ export class GameRenderer {
         ctx.strokeStyle = 'rgba(216, 175, 88, 0.82)';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        for (const { tx, ty } of getRoomInteriorTiles(def)) {
+        for (const { tx, ty } of this.getCachedInteriorTiles(def)) {
           const px = tx * TILE_SIZE;
           const py = ty * TILE_SIZE;
           if (!isTileInRoom(def, tx, ty - 1)) { ctx.moveTo(px, py + 1.5); ctx.lineTo(px + TILE_SIZE, py + 1.5); }
@@ -630,7 +689,7 @@ export class GameRenderer {
         ctx.strokeStyle = 'rgba(200, 162, 88, 0.22)';
         ctx.lineWidth = 1;
         if (hasInnerWalls) {
-          for (const { tx, ty } of getRoomInteriorTiles(def)) {
+          for (const { tx, ty } of this.getCachedInteriorTiles(def)) {
             ctx.strokeRect(tx * TILE_SIZE + 0.5, ty * TILE_SIZE + 0.5, TILE_SIZE - 1, TILE_SIZE - 1);
           }
         } else {
@@ -682,8 +741,8 @@ export class GameRenderer {
       }
 
       const livingOwners = (rState.beds && rState.beds.length > 0)
-        ? rState.beds.map(b => b.ownerId ? state.sleepers.find(s => s.id === b.ownerId) : null).filter(o => o && o.alive)
-        : (rState.ownerId ? [state.sleepers.find(s => s.id === rState.ownerId)].filter(Boolean) : []);
+        ? rState.beds.map(b => b.ownerId ? sleeperById.get(b.ownerId) : null).filter(o => o && o.alive)
+        : (rState.ownerId ? [sleeperById.get(rState.ownerId)].filter(Boolean) : []);
       ctx.fillStyle = isMine ? '#e8cfa0' : (rState.isDuo ? '#a7d7ff' : (rState.hasGrave ? '#d9bc7a' : 'rgba(220, 215, 205, 0.65)'));
       ctx.font = '600 11px "Noto Sans TC", sans-serif';
       ctx.textAlign = 'left';
@@ -786,11 +845,13 @@ export class GameRenderer {
       this.drawClones(ctx, state.clones, dt, visL, visR, visT, visB);
     }
 
-    // 8. Dream Hunter
-    if (state.hunter.alive) {
-      const hp = this.getSmoothXY('hunter', state.hunter.x, state.hunter.y, dt);
+    // 8. Dream Hunter(s)
+    const huntersList = (state.hunters && state.hunters.length > 0) ? state.hunters : (state.hunter ? [state.hunter] : []);
+    for (const h of huntersList) {
+      if (!h || !h.alive) continue;
+      const hp = this.getSmoothXY('h_' + h.id, h.x, h.y, dt);
       if (hp.x >= visL && hp.x <= visR && hp.y >= visT && hp.y <= visB) {
-        this.drawHunter(ctx, state.hunter, hp.x, hp.y, state.prepTimer);
+        this.drawHunter(ctx, h, hp.x, hp.y, state.prepTimer, h.id === myPlayerId);
       }
     }
 
@@ -828,14 +889,14 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    for (const pt of this.particles) {
-      if (pt.x < visL || pt.x > visR || pt.y < visT || pt.y > visB) continue;
-      const alpha = Math.max(0, pt.life / pt.maxLife);
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = pt.color;
-      ctx.fillRect(pt.x - pt.size * 0.5, pt.y - pt.size * 0.5, pt.size, pt.size);
-      ctx.restore();
+    if (this.particles.length > 0) {
+      for (const pt of this.particles) {
+        if (pt.x < visL || pt.x > visR || pt.y < visT || pt.y > visB) continue;
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(pt.x - pt.size * 0.5, pt.y - pt.size * 0.5, pt.size, pt.size);
+      }
+      ctx.globalAlpha = 1;
     }
 
     for (const sw of this.shockwaves) {
@@ -912,8 +973,15 @@ export class GameRenderer {
 
     ctx.restore();
 
+    // Prune stale smoothPos keys (e.g. expired projectiles) periodically to keep Map tiny
+    if (this._frameCount % 90 === 0 && this.smoothPos.size > 32) {
+      for (const k of this.smoothPos.keys()) {
+        if (!this._seenSmoothKeys.has(k)) this.smoothPos.delete(k);
+      }
+    }
+
     // 10. Top-Right Minimap
-    this.drawMinimap(ctx, vw, state, myPlayerId);
+    this.drawMinimap(ctx, vw, state, myPlayerId, sleeperById);
   }
 
   drawDrops(ctx, drops, elapsed, visL, visR, visT, visB) {
@@ -1387,9 +1455,17 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  drawHunter(ctx, h, hx, hy, prepTimer) {
+  drawHunter(ctx, h, hx, hy, prepTimer, isMe = false) {
     ctx.save();
     ctx.translate(hx, hy);
+
+    if (isMe) {
+      ctx.strokeStyle = 'rgba(232, 198, 114, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 31, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     if (h.locked) {
       ctx.strokeStyle = 'rgba(176, 58, 58, 0.85)';
@@ -1454,24 +1530,23 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  drawMinimap(ctx, vw, state, myPlayerId) {
+  drawMinimap(ctx, vw, state, myPlayerId, sleeperById = null) {
     const isPortraitPhone = vw <= 768 && this.vh > vw;
     const compact = vw < 768;
-    const safeTop = (typeof getComputedStyle !== 'undefined')
-      ? (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-t')) || 0)
-      : 0;
+    const safeTop = this.safeTop || 0;
     const mw = isPortraitPhone
-      ? Math.min(108, Math.max(88, Math.round(vw * 0.27)))
-      : (compact ? 120 : 168);
+      ? Math.min(112, Math.max(92, Math.round(vw * 0.28)))
+      : (compact ? 124 : 172);
     const mh = Math.round(mw * (MAP_ROWS / MAP_COLS));
     const mx = vw - mw - (isPortraitPhone ? 8 : (compact ? 10 : 14));
     const my = isPortraitPhone ? Math.round(80 + safeTop) : (compact ? 92 : 62);
+    this.minimapRect = { x: mx, y: my, w: mw, h: mh };
 
     ctx.save();
-    ctx.fillStyle = 'rgba(14, 17, 21, 0.88)';
+    ctx.fillStyle = 'rgba(14, 17, 21, 0.90)';
     ctx.fillRect(mx, my, mw, mh);
-    ctx.strokeStyle = '#363e4a';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = this.minimapDragging ? '#e0b868' : '#3a4452';
+    ctx.lineWidth = this.minimapDragging ? 2 : 1.5;
     ctx.strokeRect(mx, my, mw, mh);
 
     const sx = mw / WORLD_W;
@@ -1481,7 +1556,7 @@ export class GameRenderer {
       const def = this.roomDefs[rState.id] || ROOM_DEFS[rState.id];
       const ownerIds = rState.ownerIds || (rState.ownerId ? [rState.ownerId] : []);
       const isMine = ownerIds.includes(myPlayerId);
-      const hasAlive = ownerIds.some(id => state.sleepers.find(s => s.id === id)?.alive);
+      const hasAlive = ownerIds.some(id => (sleeperById ? sleeperById.get(id) : state.sleepers.find(s => s.id === id))?.alive);
       if (isMine) {
         ctx.fillStyle = 'rgba(200, 162, 88, 0.58)';
       } else if (hasAlive) {
@@ -1536,12 +1611,30 @@ export class GameRenderer {
       ctx.fill();
     }
 
-    if (state.hunter.alive) {
-      ctx.fillStyle = '#d44c4c';
+    const huntersList = (state.hunters && state.hunters.length > 0) ? state.hunters : (state.hunter ? [state.hunter] : []);
+    for (const h of huntersList) {
+      if (!h || !h.alive) continue;
+      const hmx = mx + h.x * sx;
+      const hmy = my + h.y * sy;
+      ctx.fillStyle = '#e04f4f';
       ctx.beginPath();
-      ctx.arc(mx + state.hunter.x * sx, my + state.hunter.y * sy, 3.4, 0, Math.PI * 2);
+      ctx.arc(hmx, hmy, 3.5, 0, Math.PI * 2);
       ctx.fill();
+      if (h.id === myPlayerId) {
+        ctx.strokeStyle = '#f5d487';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
     }
+
+    // Live camera viewport rectangle on minimap (draggable & clickable)
+    const viewW = (vw / this.cam.zoom) * sx;
+    const viewH = (this.vh / this.cam.zoom) * sy;
+    const vx = Math.max(mx, Math.min(mx + mw - Math.min(mw, viewW), mx + this.cam.x * sx - viewW / 2));
+    const vy = Math.max(my, Math.min(my + mh - Math.min(mh, viewH), my + this.cam.y * sy - viewH / 2));
+    ctx.strokeStyle = this.minimapDragging ? 'rgba(245, 212, 135, 0.96)' : 'rgba(224, 188, 114, 0.72)';
+    ctx.lineWidth = 1.3;
+    ctx.strokeRect(vx, vy, Math.min(mw, viewW), Math.min(mh, viewH));
     ctx.restore();
   }
 }

@@ -102,7 +102,7 @@ export class MatchmakerDO {
     let pool = this.pools.find(p => p.slots.some(s => s === null));
     if (!pool) {
       pool = {
-        id: `${this.gameMode === 'duo' ? 'D' : 'P'}${this.nextPoolNum++}`,
+        id: `${this.gameMode === 'duo' ? 'D' : (this.gameMode === 'duo_hunter' ? 'H' : 'P')}${this.nextPoolNum++}`,
         slots: Array(maxSlots).fill(null),
       };
       this.pools.push(pool);
@@ -256,11 +256,21 @@ export class MatchmakerDO {
     const modeCfg = this.getModeConfig();
     const roomId = crypto.randomUUID().slice(0, 12);
     const hunterSpawnIdx = cryptoRandInt(4);
+    const secondSpawnOffset = 1 + cryptoRandInt(3);
+    const hunterSpawnIndices = [hunterSpawnIdx, (hunterSpawnIdx + secondSpawnOffset) % 4];
 
     let humanPlayers = [];
     let selectedByVote = false;
 
-    if (modeCfg.onlineAllSleepers) {
+    if (modeCfg.onlineAllHunters) {
+      // Duo Hunters: both seated players are Hunters spawning from distinct zones
+      const { shuffled } = await drawTrueRandomHunter(seated);
+      humanPlayers = shuffled.map((m) => ({
+        id: m.id,
+        name: m.name,
+        role: 'hunter',
+      }));
+    } else if (modeCfg.onlineAllSleepers) {
       // Duo Co-op: both players are Sleepers cooperating against an AI Hunter
       const { shuffled } = await drawTrueRandomHunter(seated);
       humanPlayers = shuffled.map((m) => ({
@@ -314,6 +324,7 @@ export class MatchmakerDO {
         aiDifficulty: modeCfg.defaultAiDiff || 'normal',
         humanPlayers,
         hunterSpawnIdx,
+        hunterSpawnIndices,
       }),
     });
 
@@ -363,6 +374,7 @@ export class GameRoomDO {
         gameMode: this.gameMode,
         humanPlayers: this.humanPlayers,
         hunterSpawnIdx: typeof body.hunterSpawnIdx === 'number' ? body.hunterSpawnIdx : cryptoRandInt(4),
+        hunterSpawnIndices: Array.isArray(body.hunterSpawnIndices) ? body.hunterSpawnIndices : null,
         aiDifficulty: body.aiDifficulty || modeCfg.defaultAiDiff || 'normal',
       });
       this.startLoop();

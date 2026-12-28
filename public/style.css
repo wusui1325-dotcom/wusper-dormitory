@@ -74,7 +74,7 @@ html, body {
   padding: calc(24px + var(--safe-t)) calc(20px + var(--safe-r)) calc(24px + var(--safe-b)) calc(20px + var(--safe-l));
   background:
     radial-gradient(ellipse at 50% 20%, rgba(28, 36, 52, 0.65) 0%, rgba(11, 14, 20, 0.96) 72%),
-    url('/assets/floor_hall.jpg?v=20261228-8') center/280px repeat;
+    url('/assets/floor_hall.jpg?v=20261228-9') center/280px repeat;
 }
 
 .screen-game {
@@ -212,7 +212,7 @@ input[type="text"]:focus {
 .lobby-screen {
   background:
     radial-gradient(ellipse at 50% 10%, rgba(28, 37, 54, 0.55) 0%, rgba(10, 13, 19, 0.96) 72%),
-    url('/assets/floor_hall.jpg?v=20261228-8') center/260px repeat;
+    url('/assets/floor_hall.jpg?v=20261228-9') center/260px repeat;
 }
 
 .lobby-header {
@@ -392,7 +392,7 @@ input[type="text"]:focus {
   padding: 0;
   background:
     radial-gradient(ellipse at 50% 15%, rgba(25, 34, 48, 0.65) 0%, rgba(10, 13, 19, 0.97) 75%),
-    url('/assets/floor_hall.jpg?v=20261228-8') center/260px repeat;
+    url('/assets/floor_hall.jpg?v=20261228-9') center/260px repeat;
 }
 
 .pool-header {
@@ -1590,7 +1590,7 @@ input[type="text"]:focus {
   z-index: -2;
   background:
     linear-gradient(115deg, rgba(8, 11, 19, 0.90) 0%, rgba(11, 16, 28, 0.74) 48%, rgba(8, 11, 19, 0.92) 100%),
-    url('/assets/lobby_bg.jpg?v=20261228-8') center center / cover no-repeat;
+    url('/assets/lobby_bg.jpg?v=20261228-9') center center / cover no-repeat;
   animation: lobbyDrift 26s ease-in-out infinite;
   pointer-events: none;
 }
@@ -2814,5 +2814,315 @@ input[type="text"]:focus {
   }
   .branch-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* =====================================================================
+   v20261228-9: Performance Boost, Duo Hunter Theme, Horizontal Build Bar
+   & Smooth GPU-Accelerated UI Transition Animations
+   ===================================================================== */
+
+/* 1. Full-FPS In-Game HUD Performance Optimization (eliminate canvas backdrop-filter readbacks) */
+#screen-game .hud-status-card,
+#screen-game .hud-center,
+#screen-game .btn-hud,
+#screen-game .feed-item,
+#screen-game .floating-hint,
+#screen-game .fab-btn,
+#screen-game .joystick-base,
+#screen-game .game-toast,
+#screen-game .tile-modal {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  contain: layout style;
+}
+#screen-game .hud-status-card {
+  background: rgba(13, 16, 22, 0.92);
+}
+#screen-game .hud-center {
+  background: rgba(13, 16, 22, 0.90);
+}
+#screen-game .tile-modal {
+  background: rgba(15, 19, 27, 0.97);
+}
+
+/* 2. Global Smooth UI Transition Animations (GPU transform + opacity only) */
+@keyframes screenEnter {
+  from { opacity: 0; transform: translateY(10px) scale(0.992); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.screen.screen-enter {
+  animation: screenEnter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes feedSlideIn {
+  from { opacity: 0; transform: translateX(-14px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.feed-item {
+  animation: feedSlideIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes buildGridIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Tile Modal Smooth Expand / Collapse */
+.tile-modal {
+  opacity: 0;
+  transform: translateY(14px) scale(0.96);
+  transition: opacity 210ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 230ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+  width: min(470px, calc(100vw - 24px));
+}
+.tile-modal.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+/* Toast Smooth Drop-In */
+.game-toast {
+  opacity: 0;
+  transform: translate(-50%, -12px);
+  transition: opacity 200ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+.game-toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Result Overlay Smooth Fade & Card Pop */
+.overlay-result {
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+.overlay-result .card-result {
+  transform: translateY(16px) scale(0.95);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.overlay-result.is-open {
+  opacity: 1;
+}
+.overlay-result.is-open .card-result {
+  transform: translateY(0) scale(1);
+}
+
+/* Crisp Interactive Micro-Transitions */
+.btn, .launch-card, .mode-card, .role-card, .seat-card, .fab-btn, .build-tab-btn, .build-card-tile {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 160ms ease,
+              border-color 160ms ease,
+              box-shadow 180ms ease,
+              opacity 160ms ease;
+}
+.btn:active:not(:disabled),
+.fab-btn:active:not(:disabled),
+.build-tab-btn:active {
+  transform: scale(0.96);
+}
+
+/* 3. Three-Mode Grid & Duo Hunter Crimson Theme */
+.mode-main {
+  max-width: 1180px;
+}
+.mode-cards-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.mode-mini-pill.is-crimson {
+  background: rgba(185, 58, 66, 0.22);
+  border-color: rgba(235, 96, 102, 0.45);
+  color: #fca5a5;
+}
+.mode-card-hunter {
+  border-color: rgba(224, 82, 82, 0.34);
+}
+.mode-card-hunter:hover {
+  border-color: rgba(244, 108, 108, 0.72);
+  box-shadow: 0 18px 42px rgba(165, 32, 42, 0.28);
+}
+.mode-art-badge.badge-hunter {
+  background: linear-gradient(135deg, rgba(180, 42, 52, 0.94), rgba(124, 24, 38, 0.94));
+  color: #fee2e2;
+  border-color: rgba(248, 113, 113, 0.55);
+}
+.mode-slot-pill.pill-hunter {
+  background: rgba(190, 48, 58, 0.22);
+  border-color: rgba(240, 96, 104, 0.45);
+  color: #fca5a5;
+}
+.mode-spec-list.spec-hunter span {
+  background: rgba(180, 48, 58, 0.16);
+  border-color: rgba(235, 92, 102, 0.30);
+  color: #fecaca;
+}
+.mode-card-cta.cta-hunter {
+  background: linear-gradient(135deg, rgba(185, 48, 58, 0.26), rgba(135, 30, 42, 0.24));
+  border-color: rgba(240, 96, 104, 0.44);
+  color: #fecaca;
+}
+.mode-card-hunter:hover .mode-card-cta.cta-hunter {
+  background: linear-gradient(135deg, rgba(205, 56, 66, 0.42), rgba(152, 34, 46, 0.38));
+}
+
+@media (max-width: 1020px) {
+  .mode-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  .mode-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 4. Top Horizontal Category Menu Bar & Compact Build Card Grid */
+.build-tabs-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: rgba(10, 13, 19, 0.85);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+.build-tabs-bar::-webkit-scrollbar { display: none; }
+
+.build-tab-btn {
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.04);
+  color: #b7c0ce;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.build-tab-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: #f1ede4;
+}
+.build-tab-btn.active {
+  background: linear-gradient(135deg, rgba(212, 175, 100, 0.26), rgba(168, 130, 62, 0.18));
+  border-color: rgba(226, 190, 114, 0.65);
+  color: #f6e1b2;
+  box-shadow: 0 2px 10px rgba(212, 175, 100, 0.16);
+}
+.build-tab-btn .tab-dot {
+  font-style: normal;
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: rgba(52, 211, 153, 0.22);
+  color: #6ee7b7;
+  font-weight: 800;
+}
+
+.build-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  animation: buildGridIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.build-card-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: rgba(24, 30, 40, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.build-card-tile.can-build {
+  border-color: rgba(212, 175, 100, 0.32);
+}
+.build-card-tile.can-build:hover {
+  transform: translateY(-2px);
+  border-color: rgba(226, 190, 114, 0.65);
+  background: rgba(32, 39, 52, 0.94);
+}
+.build-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.build-card-tile .build-thumb {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+}
+.build-card-meta {
+  min-width: 0;
+  flex: 1;
+}
+.build-card-tile .build-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f3efe6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.build-card-tile .build-cost {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #e4c072;
+  margin-top: 2px;
+}
+.build-card-tile .build-desc {
+  font-size: 11px;
+  line-height: 1.38;
+  color: #9fa9b8;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.build-card-tile .btn-build-act {
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+/* Mobile Portrait Bottom-Sheet Slide-Up Animation Override */
+@media (max-width: 768px) and (orientation: portrait), (max-width: 540px) {
+  .tile-modal {
+    width: 100% !important;
+    transform: translateY(100%);
+    opacity: 0.2;
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+  }
+  .tile-modal.is-open {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  .build-tabs-bar {
+    padding: 6px 10px;
+    gap: 5px;
+  }
+  .build-tab-btn {
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .build-cards-grid {
+    gap: 7px;
+  }
+  .build-card-tile {
+    padding: 8px;
   }
 }
