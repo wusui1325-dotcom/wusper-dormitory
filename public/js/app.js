@@ -3,10 +3,10 @@ import {
   BED_LEVELS, DOOR_LEVELS, TURRET_LEVELS, TURRET_BRANCHES, TURRET_BRANCH_UNLOCK_LV, getTurretEffectiveStats, CONSOLE_LEVELS, MINE_LEVELS, REPAIR_LEVELS,
   GADGET_DEFS, MYSTERY_BOX_COST, HUNTER_PASSIVES,
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterTitle,
-} from './constants.js?v=20261228-6';
-import { GameEngine } from './engine.js?v=20261228-6';
-import { GameRenderer } from './renderer.js?v=20261228-6';
-import { sound } from './audio.js?v=20261228-6';
+} from './constants.js?v=20261228-7';
+import { GameEngine } from './engine.js?v=20261228-7';
+import { GameRenderer } from './renderer.js?v=20261228-7';
+import { sound } from './audio.js?v=20261228-7';
 
 const $ = (id) => document.getElementById(id);
 
@@ -138,9 +138,9 @@ function openModeSelect(flow) {
   $('mode-flow-pill').textContent = isOnline ? '線上匹配' : '人機訓練';
   $('mode-flow-desc').textContent = isOnline
     ? '各模式擁有完全獨立的線上匹配池，點擊下方模式卡片立即進入對應準備室。'
-    : '挑選想練習的地圖與規則，雙人模式將自動配置進階難度 AI 搭檔與對手。';
-  $('mode-classic-slot-tag').textContent = isOnline ? '7 人獨立匹配池' : '標準 / 進階 AI';
-  $('mode-duo-slot-tag').textContent = isOnline ? '2 人獨立匹配池' : '固定進階 AI';
+    : '挑選想練習的地圖與規則；雙人模式開局直入雙人房床上，且室友自動為進階 AI。';
+  $('mode-classic-slot-tag').textContent = isOnline ? '7 人獨立匹配池' : '雙陣營可選';
+  $('mode-duo-slot-tag').textContent = isOnline ? '2 人獨立匹配池' : '室友進階 AI';
   $('mode-classic-cta-text').textContent = isOnline ? '進入經典匹配準備室' : '進入經典訓練選角';
   $('mode-duo-cta-text').textContent = isOnline ? '進入雙人匹配準備室' : '進入雙人訓練選角';
   showScreen('mode');
@@ -406,27 +406,29 @@ function openTrainingRoom(gameMode = selectedGameMode) {
   selectedGameMode = normalizeGameMode(gameMode);
   const modeCfg = GAME_MODES[selectedGameMode];
   const isDuo = selectedGameMode === 'duo';
+  const allowHunter = modeCfg.allowHunterRole !== false;
 
   $('training-mode-tag').textContent = `${modeCfg.name} · 單人訓練室`;
+  $('training-title').textContent = allowHunter ? '選擇你的陣營' : '雙人合租訓練';
   $('training-subtitle').textContent = isDuo
-    ? '雙人模式地圖（C1 雙人合租大宅）· 固定配置進階難度 AI 搭檔與對手。'
+    ? '開局直接位於 C1 雙人合租大宅床上，與進階 AI 室友聯手守房。'
     : '完整 6 名躺平者對抗 1 名獵夢者，其餘席位由 AI 接管。';
   $('role-desc-sleeper').textContent = isDuo
-    ? '開局前往 C1 雙人合租大宅與進階 AI 搭檔合租！共用金幣、電力與防禦設施，各自床鋪獨立升級產出。'
+    ? '開局直接就位於 C1 雙人合租大宅床上！與自動進階難度 AI 室友共用金幣、電力與防禦建築，各自床鋪獨立升級與產出。'
     : '開局尋找宿舍上床關門，靠床鋪與礦機累積金幣與電力，建造炮台、維修台與高科技設施擊殺獵夢者。';
-  $('role-desc-hunter').textContent = isDuo
-    ? '30 秒後迎戰包含「雙人合租大宅」在內的 6 名進階 AI 躺平者，善用技能與道具瓦解雙人聯合防線。'
-    : '30 秒解除禁錮後於邊緣出擊，攻擊房門與擊殺宿友累積經驗升級，施放狂暴與震懾摧毀所有防線。';
 
-  const forceDiff = modeCfg.forceAiDiff;
-  $('training-diff-note').classList.toggle('hidden', !forceDiff);
-  if (forceDiff) {
-    trainingDiff = forceDiff;
+  $('role-pick-hunter').classList.toggle('hidden', !allowHunter);
+  $('training-role-grid').classList.toggle('single-role', !allowHunter);
+  if (!allowHunter) {
+    trainingRole = 'sleeper';
+    document.querySelectorAll('.role-card').forEach(c => c.classList.toggle('selected', c.dataset.role === 'sleeper'));
   }
+
+  $('training-diff-note').textContent = '合租室友固定為進階 AI，此處調整其餘宿友與獵夢者難度';
+  $('training-diff-note').classList.toggle('hidden', !isDuo);
   document.querySelectorAll('.seg-btn').forEach((btn) => {
-    const isTarget = btn.dataset.diff === trainingDiff;
-    btn.classList.toggle('active', isTarget);
-    btn.disabled = !!(forceDiff && btn.dataset.diff !== forceDiff);
+    btn.disabled = false;
+    btn.classList.toggle('active', btn.dataset.diff === trainingDiff);
   });
 
   showScreen('training');
@@ -464,8 +466,8 @@ document.querySelectorAll('.seg-btn').forEach((btn) => {
 $('btn-training-start').addEventListener('click', () => {
   sound.playUiClick();
   const modeCfg = GAME_MODES[selectedGameMode];
-  const effDiff = modeCfg.forceAiDiff || trainingDiff;
-  startTrainingMatch(trainingRole, effDiff, selectedGameMode);
+  const effRole = modeCfg.allowHunterRole === false ? 'sleeper' : trainingRole;
+  startTrainingMatch(effRole, trainingDiff, selectedGameMode);
 });
 
 // ---- Start Match (Training or Online) ----
@@ -1324,7 +1326,7 @@ function renderBedPanel(container, me, room, bedObj = null, state = null) {
   const curSprite = getBedSpriteKey(bedLv);
   const nextSprite = (isMyBed && next) ? getBedSpriteKey(bedLv + 1) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-6" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-7" alt="" title="升級後新外觀" />`
     : '';
 
   if (!isMyBed) {
@@ -1334,7 +1336,7 @@ function renderBedPanel(container, me, room, bedObj = null, state = null) {
     box.className = 'upgrade-box';
     box.innerHTML = `
       <div class="upgrade-head">
-        <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-6" alt="" /></div>
+        <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-7" alt="" /></div>
         <div class="upgrade-meta">
           <strong>${mateLabel} (Lv.${bedLv})</strong>
           <div>獨立產出：${mate && mate.alive ? `+${cur.gps} 金/秒（匯入共用金庫）` : '無人使用中'}</div>
@@ -1363,7 +1365,7 @@ function renderBedPanel(container, me, room, bedObj = null, state = null) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-6" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-7" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${cur.name} (Lv.${bedLv})</strong>
         <div>獨立產出：+${cur.gps} 金/秒${room.hasGrave ? '（聚財 +20%）' : ''}${room.isDuo ? ' · 匯入雙人共用金庫' : ''}</div>
@@ -1392,7 +1394,7 @@ function renderDoorPanel(container, me, room) {
   const curSprite = room.doorBroken ? 'door_broken' : getDoorSpriteKey(room.doorLv);
   const nextSprite = next ? getDoorSpriteKey(room.doorBroken ? 1 : (room.doorLv + 1)) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-6" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-7" alt="" title="升級後新外觀" />`
     : '';
 
   const curHp = Math.ceil(room.doorHp);
@@ -1427,7 +1429,7 @@ function renderDoorPanel(container, me, room) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-6" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-7" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${room.doorBroken ? '破損門框' : `${cur.name} (Lv.${room.doorLv})`}</strong>
         <div>剩餘血量：${room.doorBroken ? '已摧毀' : `${curHp} / ${maxHp} (${Math.round(pct)}%)`}</div>
@@ -1475,28 +1477,28 @@ function renderBuildList(container, tx, ty, me, room) {
       label: '基礎設施與產礦',
       items: [
         {
-          type: 'turret', name: '防禦炮台', img: '/assets/turret.png?v=20261228-6',
+          type: 'turret', name: '防禦炮台', img: '/assets/turret.png?v=20261228-7',
           cost: `${TURRET_LEVELS[1].costGold} 金`,
           desc: `自動鎖定並射擊獵夢者與倀鬼（傷害 ${TURRET_LEVELS[1].dmg}，升級進化模型）`,
           can: me.gold >= TURRET_LEVELS[1].costGold,
           btnLabel: me.gold >= TURRET_LEVELS[1].costGold ? '建造' : '不足',
         },
         {
-          type: 'console', name: '遊戲機（發電）', img: '/assets/console.png?v=20261228-6',
+          type: 'console', name: '遊戲機（發電）', img: '/assets/console.png?v=20261228-7',
           cost: `${CONSOLE_LEVELS[1].costGold} 金`,
           desc: room.bedLv < 4 ? '需要床鋪 Lv.4 解鎖' : '持續產出電力（5 階段獨立模型）',
           can: room.bedLv >= 4 && me.gold >= CONSOLE_LEVELS[1].costGold,
           btnLabel: room.bedLv < 4 ? '未解鎖' : (me.gold >= CONSOLE_LEVELS[1].costGold ? '建造' : '不足'),
         },
         {
-          type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png?v=20261228-6',
+          type: 'repair', name: `維修台 (${repairCount}/4)`, img: '/assets/repair.png?v=20261228-7',
           cost: `${REPAIR_LEVELS[1].costPower} 電`,
           desc: '每秒自動修復房門 2% 最大血量（可升級至 3.5%）',
           can: repairCount < 4 && me.power >= REPAIR_LEVELS[1].costPower,
           btnLabel: repairCount >= 4 ? '已滿' : (me.power >= REPAIR_LEVELS[1].costPower ? '建造' : '不足'),
         },
         {
-          type: 'mine', name: '銅礦開採機', img: '/assets/mine.png?v=20261228-6',
+          type: 'mine', name: '銅礦開採機', img: '/assets/mine.png?v=20261228-7',
           cost: `${MINE_LEVELS[1].costPower} 電`,
           desc: '每秒產出 +8 金幣，可升級為銀/金/鑽石礦機',
           can: me.power >= MINE_LEVELS[1].costPower,
@@ -1510,7 +1512,7 @@ function renderBuildList(container, tx, ty, me, room) {
         const built = room.buildings.some(b => b.type === g.id);
         const can = !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0);
         return {
-          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-6`,
+          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-7`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can,
@@ -1524,7 +1526,7 @@ function renderBuildList(container, tx, ty, me, room) {
         const built = room.buildings.some(b => b.type === g.id);
         const can = !built && me.gold >= (g.costGold || 0) && me.power >= (g.costPower || 0);
         return {
-          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-6`,
+          type: g.id, name: g.name, img: `/assets/${g.sprite}.png?v=20261228-7`,
           cost: formatGadgetCost(g),
           desc: g.desc,
           can,
@@ -1630,7 +1632,7 @@ function renderUpgradePanel(container, b, me, room) {
   const curSprite = getBuildingSpriteKey(b.type, b.lv, b.branch);
   const nextSprite = next ? getBuildingSpriteKey(b.type, b.lv + 1, b.branch) : null;
   const evolvePreview = (nextSprite && nextSprite !== curSprite)
-    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-6" alt="" title="升級後新外觀" />`
+    ? `<span class="evolve-arrow">→</span><img class="evolve-next" src="/assets/${nextSprite}.png?v=20261228-7" alt="" title="升級後新外觀" />`
     : '';
 
   const canRollMystery = b.type === 'mystery_box' && room.mysteryCd <= 0 && me.gold >= MYSTERY_BOX_COST;
@@ -1640,7 +1642,7 @@ function renderUpgradePanel(container, b, me, room) {
 
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-6" alt="" />${evolvePreview}</div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-7" alt="" />${evolvePreview}</div>
       <div class="upgrade-meta">
         <strong>${title}</strong>
         <div>${statDesc}</div>
@@ -1692,7 +1694,7 @@ function renderUpgradePanel(container, b, me, room) {
         card.className = 'branch-card';
         card.innerHTML = `
           <div class="branch-card-head">
-            <img src="/assets/${br.sprite}.png?v=20261228-6" alt="" />
+            <img src="/assets/${br.sprite}.png?v=20261228-7" alt="" />
             <strong>${br.name}</strong>
           </div>
           <div class="branch-card-desc">${br.desc}</div>
@@ -1743,7 +1745,7 @@ function renderDeadBuildingPanel(container, b, room) {
   box.className = 'upgrade-box';
   box.innerHTML = `
     <div class="upgrade-head">
-      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-6" alt="" /></div>
+      <div class="upgrade-sprites"><img src="/assets/${curSprite}.png?v=20261228-7" alt="" /></div>
       <div class="upgrade-meta">
         <strong>${name}</strong>
         <div>此房間原主人已陣亡，你可以手動變賣該設施回收資源。</div>
@@ -1792,7 +1794,8 @@ $('btn-result-again').addEventListener('click', () => {
   sound.playUiClick();
   const modeCfg = GAME_MODES[selectedGameMode];
   if (activeMode === 'training') {
-    startTrainingMatch(trainingRole, modeCfg.forceAiDiff || trainingDiff, selectedGameMode);
+    const effRole = modeCfg.allowHunterRole === false ? 'sleeper' : trainingRole;
+    startTrainingMatch(effRole, trainingDiff, selectedGameMode);
   } else {
     stopActiveGame();
     enterMatchPool(selectedGameMode);

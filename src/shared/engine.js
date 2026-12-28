@@ -27,9 +27,7 @@ export class GameEngine {
     this.roomDefs = getRoomDefsForMode(this.gameMode);
     this.grid = createMapGrid(this.gameMode);
     this.mode = config.mode || 'training';
-    this.aiDifficulty = (this.mode === 'training' && this.modeConfig.forceAiDiff)
-      ? this.modeConfig.forceAiDiff
-      : (config.aiDifficulty || this.modeConfig.defaultAiDiff || 'normal');
+    this.aiDifficulty = config.aiDifficulty || this.modeConfig.defaultAiDiff || 'normal';
     this.elapsed = 0;
     this.prepTimer = PREP_SECONDS;
     this.phase = 'prep';
@@ -180,6 +178,8 @@ export class GameEngine {
         moveTarget: null,
         aiTargetRoomId: null,
         aiPath: [],
+        aiDifficulty: null,
+        isDuoRoommate: false,
         aiStartDelay: 0.7 + Math.random() * 1.1,
         aiThinkCd: 1.5 + Math.random() * 1.2,
       });
@@ -251,21 +251,62 @@ export class GameEngine {
     this.dropTimer = 14;
     this.ecoAccum = 0;
 
-    // AI sleepers room assignment (Duo mode reserves Duo Suite seats for human duo / 1 AI partner)
+    // Room assignment & Duo Mode instant spawn on Duo Suite beds
     const allRoomIds = this.roomDefs.map(r => r.id);
     if (this.gameMode === 'duo') {
+      const duoRoom = this.getRoom(DUO_ROOM_ID);
       const nonDuoIds = allRoomIds.filter(id => id !== DUO_ROOM_ID).sort(() => Math.random() - 0.5);
-      const aiSleepers = this.sleepers.filter(s => s.isAI);
-      const humanSleeperCount = this.sleepers.filter(s => !s.isAI).length;
-      const aiDuoSeats = Math.max(0, 2 - humanSleeperCount);
-      let nonDuoIdx = 0;
-      aiSleepers.forEach((s, idx) => {
-        if (idx < aiDuoSeats) {
-          s.aiTargetRoomId = DUO_ROOM_ID;
-        } else {
-          s.aiTargetRoomId = nonDuoIds[nonDuoIdx++ % nonDuoIds.length];
+      const humanList = this.sleepers.filter(s => !s.isAI);
+      const aiList = this.sleepers.filter(s => s.isAI);
+
+      // Pair up the 2 Duo Suite residents (2 humans in online, or 1 human + 1 hard AI roommate in training)
+      const duoResidents = [];
+      for (const h of humanList) {
+        if (duoResidents.length < 2) duoResidents.push(h);
+      }
+      for (const a of aiList) {
+        if (duoResidents.length < 2) {
+          a.isDuoRoommate = true;
+          a.aiDifficulty = this.modeConfig.roommateAiDiff || 'hard';
+          duoResidents.push(a);
         }
-      });
+      }
+
+      // Place both residents directly onto the 2 beds in the Duo Suite at match start
+      if (duoRoom && duoRoom.beds.length >= 2) {
+        duoResidents.forEach((s, idx) => {
+          const bed = duoRoom.beds[idx];
+          const bc = tileCenter(bed.tx, bed.ty);
+          bed.ownerId = s.id;
+          s.state = 'sleeping';
+          s.roomId = duoRoom.id;
+          s.bedIdx = bed.idx;
+          s.x = bc.x;
+          s.y = bc.y;
+          s.inputDx = 0;
+          s.inputDy = 0;
+          s.moveTarget = null;
+          s.ecoTimer = 0.85;
+          s.aiTargetRoomId = duoRoom.id;
+        });
+        duoRoom.everOccupied = true;
+        duoRoom.doorClosed = true;
+        duoRoom.sharedGold = duoResidents.length * 30;
+        duoRoom.sharedPower = 0;
+        for (const b of Object.values(duoRoom.buildings)) {
+          if (b.abandoned) b.abandoned = false;
+        }
+        this.syncDuoWallet(duoRoom);
+        this.syncRoomMeta(duoRoom);
+      }
+
+      // Remaining AI sleepers walk to other non-duo rooms
+      const duoIds = new Set(duoResidents.map(s => s.id));
+      let nonDuoIdx = 0;
+      for (const s of aiList) {
+        if (duoIds.has(s.id)) continue;
+        s.aiTargetRoomId = nonDuoIds[nonDuoIdx++ % nonDuoIds.length];
+      }
     } else {
       const shuffledRoomIds = allRoomIds.sort(() => Math.random() - 0.5);
       let rIdx = 0;
@@ -2473,9 +2514,10 @@ export class GameEngine {
   updateAiSleeperEconomy(s, dt) {
     s.aiThinkCd -= dt;
     if (s.aiThinkCd > 0) return;
+    const aiDiff = s.aiDifficulty || this.aiDifficulty;
     // Human-like decision cadence (strictly 1 action per cycle, routed through handleCommand)
-    const baseCd = this.aiDifficulty === 'hard' ? 1.45 : 2.15;
-    s.aiThinkCd = baseCd + Math.random() * (this.aiDifficulty === 'hard' ? 0.75 : 1.05);
+    const baseCd = aiDiff === 'hard' ? 1.45 : 2.15;
+    s.aiThinkCd = baseCd + Math.random() * (aiDiff === 'hard' ? 0.75 : 1.05);
 
     const room = this.getRoom(s.roomId);
     if (!room) return;
@@ -2494,7 +2536,7 @@ export class GameEngine {
     );
 
     // Normal-difficulty bots occasionally hesitate / save resources like real players
-    if (this.aiDifficulty !== 'hard' && !hunterVisible && Math.random() < 0.22) {
+    if (aiDiff !== 'hard' && !hunterVisible && Math.random() < 0.22) {
       return;
     }
 
@@ -2527,7 +2569,7 @@ export class GameEngine {
       return candidates[0];
     };
 
-    const desiredTurrets = hunterVisible ? (this.aiDifficulty === 'hard' ? 4 : 3) : (room.bedLv >= 4 ? 3 : 2);
+    const desiredTurrets = hunterVisible ? (aiDiff === 'hard' ? 4 : 3) : (room.bedLv >= 4 ? 3 : 2);
     if (turrets.length < desiredTurrets) {
       const tile = findEmptyTile(true);
       if (tile && this.handleCommand(s.id, { type: 'build', tx: tile.tx, ty: tile.ty, bType: 'turret' }).ok) return;
@@ -2547,7 +2589,7 @@ export class GameEngine {
       }
     }
 
-    const maxConsoles = this.aiDifficulty === 'hard' ? 2 : 1;
+    const maxConsoles = aiDiff === 'hard' ? 2 : 1;
     if (room.bedLv >= 4 && consoles.length < maxConsoles) {
       const tile = findEmptyTile(false);
       if (tile && this.handleCommand(s.id, { type: 'build', tx: tile.tx, ty: tile.ty, bType: 'console' }).ok) return;
@@ -2556,7 +2598,7 @@ export class GameEngine {
       consoles.sort((a, b) => a.lv - b.lv);
       if (consoles[0].lv < 3 && this.handleCommand(s.id, { type: 'upgradeBuilding', tx: consoles[0].tx, ty: consoles[0].ty }).ok) return;
     }
-    const maxRepairs = this.aiDifficulty === 'hard' ? 2 : 1;
+    const maxRepairs = aiDiff === 'hard' ? 2 : 1;
     if (repairs.length < maxRepairs && s.power >= REPAIR_LEVELS[1].costPower) {
       const tile = findEmptyTile(false);
       if (tile && this.handleCommand(s.id, { type: 'build', tx: tile.tx, ty: tile.ty, bType: 'repair' }).ok) return;
