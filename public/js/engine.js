@@ -13,7 +13,7 @@ import {
   SKILL_CLONE_CD, SKILL_CLONE_DUR,
   getHunterLevelSpec, getMinionLevelSpec, getTurretCumulativeCost,
   createMapGrid, isDoorOutsideTile,
-} from './constants.js?v=20261228-3';
+} from './constants.js?v=20261228-4';
 
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
@@ -810,7 +810,7 @@ export class GameEngine {
       room.overdriveTimer = Math.max(room.overdriveTimer, 12.0);
       msg = '過載晶片：全房炮台 12 秒內攻速 +60%！';
     } else if (roll === 4) {
-      const turrets = Object.values(room.buildings).filter(b => b.type === 'turret' && b.lv < TURRET_LEVELS.length - 1);
+      const turrets = Object.values(room.buildings).filter(b => b.type === 'turret' && b.lv < 7);
       if (turrets.length > 0) {
         const t = turrets[Math.floor(Math.random() * turrets.length)];
         t.lv++;
@@ -859,12 +859,13 @@ export class GameEngine {
       s.gold += hush;
       msg = `誤觸火警鈴！獵夢者暴走 3 秒，但你撿到 +${hush} 金封口費！`;
     } else if (roll === 11) {
-      if (BED_LEVELS[room.bedLv + 1]) {
+      if (room.bedLv < 6 && BED_LEVELS[room.bedLv + 1] && room.doorLv >= BED_LEVELS[room.bedLv + 1].reqDoor - 1) {
         room.bedLv++;
         msg = `豪華寢具兌換券：床鋪免費直升 Lv.${room.bedLv}！`;
       } else {
-        s.gold += 500;
-        msg = '床鋪已滿級，兌換券折現 +500 金！';
+        const bonus = Math.max(200, BED_LEVELS[room.bedLv].gps * 14);
+        s.gold += bonus;
+        msg = `豪華寢具兌換券折現 +${bonus} 金！`;
       }
     } else if (roll === 12) {
       this.hunter.slowTimer = Math.max(this.hunter.slowTimer || 0, 6.0);
@@ -902,10 +903,11 @@ export class GameEngine {
   damageHunter(dmg, ownerId, source = 'turret') {
     if (!this.hunter.alive || this.phase === 'ended' || dmg <= 0) return false;
     const h = this.hunter;
-    let reduction = Math.min(0.48, (h.buffs.iron_cloak || 0) * 0.08);
+    let reduction = Math.min(0.30, (h.buffs.iron_cloak || 0) * 0.05);
     if (h.lv >= 3) reduction += 0.12;
     if (h.shadowTimer > 0) reduction += 0.25;
-    reduction = Math.min(0.70, reduction);
+    reduction = Math.min(0.65, reduction);
+    if (source === 'guillotine') reduction *= 0.5;
     const finalDmg = Math.max(1, Math.floor(dmg * (1 - reduction)));
     h.lastDamageTime = this.elapsed;
     h.hp = Math.max(0, h.hp - finalDmg);
@@ -970,7 +972,7 @@ export class GameEngine {
       if (h.siphonCd > 0) return { ok: false, reason: '嗜血汲取冷卻中' };
       h.siphonCd = Math.round(SKILL_SIPHON_CD * cdr * 10) / 10;
       h.siphonTimer = SKILL_SIPHON_DUR;
-      const instantHeal = Math.floor(h.maxHp * 0.18);
+      const instantHeal = Math.floor(h.maxHp * 0.16);
       h.hp = Math.min(h.maxHp, h.hp + instantHeal);
       this.pushEvent('hunterSkill', { skill: 'blood_siphon', x: h.x, y: h.y, heal: instantHeal });
       this.checkTalismanCounter();
@@ -979,9 +981,9 @@ export class GameEngine {
     if (skill === 'clone') {
       if (h.cloneCd > 0) return { ok: false, reason: '分身冷卻中' };
       h.cloneCd = Math.round(SKILL_CLONE_CD * cdr * 10) / 10;
-      const maxHp = Math.max(1, Math.round(h.maxHp * 0.32));
+      const maxHp = Math.max(1, Math.round(h.maxHp * 0.35));
       const atk = Math.max(1, Math.round(h.atk * 0.35));
-      const speed = Math.max(90, Math.round(h.speed * 0.75));
+      const speed = Math.max(90, Math.round(h.speed * 0.78));
       const clone = {
         id: `clone_${this.nextCloneId++}`,
         name: `${h.name}·虛影`,
@@ -1018,7 +1020,7 @@ export class GameEngine {
       if (dist(h.x, h.y, dc.x, dc.y) <= 5.5 * TILE_SIZE) {
         if (Math.random() < 0.30) {
           if (h.shadowTimer > 0) return;
-          const dur = h.lv >= 12 ? 1.5 : 3.0;
+          const dur = h.lv >= 12 ? 1.1 : 2.2;
           h.stunTimer = Math.max(h.stunTimer, dur);
           this.pushEvent('talismanStun', { roomId: room.id, x: h.x, y: h.y });
           return;
@@ -1066,7 +1068,7 @@ export class GameEngine {
     if (!def) return;
     let stacks = 1;
     if (drop.type === 'book') {
-      this.grantHunterXp(95);
+      this.grantHunterXp(Math.max(70, Math.round(h.xpNext * 0.35)));
     } else {
       if (typeof h.buffs[drop.type] !== 'number') h.buffs[drop.type] = 0;
       if (h.buffs[drop.type] < 6) h.buffs[drop.type]++;
@@ -1267,16 +1269,16 @@ export class GameEngine {
 
       if (hasTrap && room.trapCd <= 0 && !this.hunter.locked && this.hunter.alive &&
           this.hunter.hp / this.hunter.maxHp <= 0.35 && hDistToDoor <= 5.5 * TILE_SIZE) {
-        room.trapCd = 20;
+        room.trapCd = 24;
         if (this.hunter.shadowTimer <= 0) {
-          this.hunter.rootTimer = Math.max(this.hunter.rootTimer, this.hunter.lv >= 12 ? 1.75 : 3.5);
+          this.hunter.rootTimer = Math.max(this.hunter.rootTimer, this.hunter.lv >= 12 ? 1.25 : 2.5);
         }
         this.pushEvent('netTrap', { roomId: room.id, x: this.hunter.x, y: this.hunter.y });
       }
 
       if (hasGuillotine && room.guillotineCd <= 0 && !this.hunter.locked && this.hunter.alive &&
           this.hunter.hp / this.hunter.maxHp <= 0.20 && hDistToDoor <= 5.5 * TILE_SIZE) {
-        room.guillotineCd = 18;
+        room.guillotineCd = 20;
         const gDmg = Math.max(25, Math.floor(this.hunter.maxHp * 0.10 * (owner.dmgMult ?? 1)));
         this.pushEvent('guillotineStrike', { roomId: room.id, dmg: gDmg, x: this.hunter.x, y: this.hunter.y });
         if (this.damageHunter(gDmg, owner.id, 'guillotine')) return;
@@ -1286,10 +1288,10 @@ export class GameEngine {
       let coilSpeedBonus = 0;
       if (coilBld && !this.hunter.locked && this.hunter.alive && hDistToDoor <= 4.5 * TILE_SIZE) {
         const proximity = clamp(1 - hDistToDoor / (4.5 * TILE_SIZE), 0.15, 1.0);
-        coilSpeedBonus = 0.40 * proximity;
+        coilSpeedBonus = 0.30 * proximity;
         if (room.coilCd <= 0) {
           room.coilCd = 1.0;
-          const cDmg = Math.max(9, Math.floor(this.hunter.hp * (0.008 + 0.012 * proximity) * (owner.dmgMult ?? 1)));
+          const cDmg = Math.max(9, Math.floor(this.hunter.hp * (0.008 + 0.008 * proximity) * (owner.dmgMult ?? 1)));
           const cc = tileCenter(coilBld.tx, coilBld.ty);
           this.pushEvent('coilShock', {
             roomId: room.id,
@@ -1302,8 +1304,8 @@ export class GameEngine {
       }
 
       // Original Particle Accelerator (+50% speed), Coil proximity boost, Mystery Box overdrive (+60%)
-      const rangeMult = hasWatchtower ? 1.25 : 1.0;
-      const speedMult = (hasAccelerator ? 1.50 : 1.0) + coilSpeedBonus + (room.overdriveTimer > 0 ? 0.60 : 0);
+      const rangeMult = hasWatchtower ? 1.22 : 1.0;
+      const speedMult = (hasAccelerator ? 1.40 : 1.0) + coilSpeedBonus + (room.overdriveTimer > 0 ? 0.60 : 0);
 
       for (const b of bList) {
         if (b.type !== 'turret') continue;
@@ -1379,7 +1381,7 @@ export class GameEngine {
               });
             }
             if (hasAtm && primary.kind === 'hunter') {
-              owner.gold += Math.max(1, Math.floor(Math.pow(2, Math.min(10, b.lv - 1)) * 0.5));
+              owner.gold += Math.max(1, Math.floor(Math.pow(1.65, Math.min(12, b.lv - 1))));
             }
           }
         }
@@ -1439,7 +1441,7 @@ export class GameEngine {
 
         if (p.splashRadius > 0) {
           const spPx = p.splashRadius * TILE_SIZE;
-          const spDmg = Math.max(1, Math.floor(p.dmg * 0.65));
+          const spDmg = Math.max(1, Math.floor(p.dmg * 0.60));
           this.pushEvent('cannonSplash', { x: hitX, y: hitY, r: spPx });
           if (p.targetKind !== 'hunter' && this.hunter.alive && dist(hitX, hitY, this.hunter.x, this.hunter.y) <= spPx) {
             if (this.damageHunter(spDmg, p.ownerId, 'turret')) return;
@@ -1506,7 +1508,7 @@ export class GameEngine {
     if (m.slowTimer > 0) m.slowTimer = Math.max(0, m.slowTimer - dt);
     m.aiThinkCd -= dt;
 
-    const lanternMult = 1 + (this.hunter.buffs.soul_lantern || 0) * 0.15;
+    const lanternMult = 1 + (this.hunter.buffs.soul_lantern || 0) * 0.12;
     const slowMult = m.slowTimer > 0 ? 0.60 : 1.0;
     const effSpeed = Math.round(m.speed * lanternMult * slowMult);
 
@@ -1527,7 +1529,7 @@ export class GameEngine {
       if (m.lv >= 12) {
         m.hp = Math.min(m.maxHp, m.hp + Math.floor(m.maxHp * 0.02));
       }
-      this.grantHunterXp(6);
+      this.grantHunterXp(4);
       this.grantMinionXp(m, MINION_XP_DOOR_HIT);
       this.pushEvent('doorHit', {
         roomId: targetRoom.id,
@@ -2030,7 +2032,7 @@ export class GameEngine {
         h.atkCd = interval;
 
         h.hitCount = (h.hitCount || 0) + 1;
-        let dmg = Math.floor(h.atk * (h.frenzyTimer > 0 ? 1.22 : 1.0) * (h.siphonTimer > 0 ? 1.15 : 1.0));
+        let dmg = Math.floor(h.atk * (h.frenzyTimer > 0 ? 1.25 : 1.0) * (h.siphonTimer > 0 ? 1.15 : 1.0));
         let isCrit = false;
         // Lv.6 Passive「破甲重擊」: every 3rd hit deals 1.6x crit
         if (h.lv >= 6 && h.hitCount % 3 === 0) {
@@ -2044,7 +2046,7 @@ export class GameEngine {
           isCrit = true;
         }
         // Relic「蝕鐵利爪」+ Lv.9 Passive「恐懼威壓」: % max-door-HP shred
-        const pctShred = (h.buffs.corrode_claw || 0) * 0.010 + (h.lv >= 9 ? 0.012 : 0);
+        const pctShred = Math.min(4, h.buffs.corrode_claw || 0) * 0.008 + (h.lv >= 9 ? 0.012 : 0);
         if (pctShred > 0) {
           dmg += Math.floor(targetRoom.doorMaxHp * pctShred);
         }
@@ -2056,7 +2058,7 @@ export class GameEngine {
         if (hasShield && targetRoom.shieldCd <= 0 && targetRoom.shieldTimer <= 0 &&
             (targetRoom.doorHp - dmg) / targetRoom.doorMaxHp < 0.30) {
           targetRoom.shieldTimer = 3.0;
-          targetRoom.shieldCd = 25.0;
+          targetRoom.shieldCd = 28.0;
           this.pushEvent('shieldTrigger', { roomId: targetRoom.id, tx: targetRoom.door[0], ty: targetRoom.door[1] });
         }
 
@@ -2064,8 +2066,8 @@ export class GameEngine {
           targetRoom.doorHp = Math.max(0, targetRoom.doorHp - dmg);
           // Lifesteal:「吸血尖牙」+「嗜血汲取」+ Lv.12「夢魘降臨」
           let healAmt = 0;
-          if ((h.buffs.vamp_fang || 0) > 0) healAmt += Math.floor(h.maxHp * 0.015 * h.buffs.vamp_fang);
-          if (h.siphonTimer > 0) healAmt += Math.floor(dmg * 0.45);
+          if ((h.buffs.vamp_fang || 0) > 0) healAmt += Math.floor(h.maxHp * 0.010 * Math.min(4, h.buffs.vamp_fang));
+          if (h.siphonTimer > 0) healAmt += Math.floor(dmg * 0.40);
           if (h.lv >= 12) healAmt += Math.floor(h.maxHp * 0.02);
           if (healAmt > 0) h.hp = Math.min(h.maxHp, h.hp + healAmt);
         }
@@ -2076,7 +2078,7 @@ export class GameEngine {
           if (this.damageHunter(spikeDmg, targetRoom.ownerId, 'spikes')) return;
         }
 
-        this.grantHunterXp(HUNTER_XP_DOOR_HIT);
+        this.grantHunterXp(HUNTER_XP_DOOR_HIT + Math.floor(Math.max(0, targetRoom.doorLv - 3) * 1.5));
         this.pushEvent('doorHit', {
           roomId: targetRoom.id,
           dmg: targetRoom.shieldTimer > 0 ? 0 : dmg,
@@ -2326,15 +2328,15 @@ export class GameEngine {
       if (consoles[0].lv < 3 && this.handleCommand(s.id, { type: 'upgradeBuilding', tx: consoles[0].tx, ty: consoles[0].ty }).ok) return;
     }
     const maxRepairs = this.aiDifficulty === 'hard' ? 2 : 1;
-    if (repairs.length < maxRepairs && s.power >= 64) {
+    if (repairs.length < maxRepairs && s.power >= REPAIR_LEVELS[1].costPower) {
       const tile = findEmptyTile(false);
       if (tile && this.handleCommand(s.id, { type: 'build', tx: tile.tx, ty: tile.ty, bType: 'repair' }).ok) return;
     }
-    if (mines.length < 1 && s.power >= 128) {
+    if (mines.length < 1 && s.power >= MINE_LEVELS[1].costPower) {
       const tile = findEmptyTile(false);
       if (tile && this.handleCommand(s.id, { type: 'build', tx: tile.tx, ty: tile.ty, bType: 'mine' }).ok) return;
     }
-    if (s.power >= 128) {
+    if (s.power >= 80) {
       const priorityGadgets = ['spikes', 'fridge', 'shield', 'watchtower', 'accelerator', 'talisman', 'coil', 'trap', 'guillotine', 'atm'];
       for (const gId of priorityGadgets) {
         if (!buildings.some(b => b.type === gId) && s.power >= (GADGET_DEFS[gId].costPower || 0)) {

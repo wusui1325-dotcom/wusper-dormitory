@@ -93,8 +93,8 @@ export const AI_NAMES = [
 export const BED_LEVELS = [
   null,
   { lv: 1,  name: '破舊鐵床',     gps: 1,    costGold: 0,     costPower: 0,   reqDoor: 1,  sprite: 'bed' },
-  { lv: 2,  name: '木板床',       gps: 2,    costGold: 25,    costPower: 0,   reqDoor: 1,  sprite: 'bed' },
-  { lv: 3,  name: '單人鐵架床',   gps: 4,    costGold: 50,    costPower: 0,   reqDoor: 2,  sprite: 'bed_2' },
+  { lv: 2,  name: '木板床',       gps: 2,    costGold: 22,    costPower: 0,   reqDoor: 1,  sprite: 'bed' },
+  { lv: 3,  name: '單人鐵架床',   gps: 4,    costGold: 48,    costPower: 0,   reqDoor: 2,  sprite: 'bed_2' },
   { lv: 4,  name: '雙層宿舍床',   gps: 9,    costGold: 100,   costPower: 0,   reqDoor: 3,  sprite: 'bed_2' },
   { lv: 5,  name: '加厚彈簧床',   gps: 18,   costGold: 200,   costPower: 0,   reqDoor: 4,  sprite: 'bed_3' },
   { lv: 6,  name: '胡桃木床',     gps: 36,   costGold: 400,   costPower: 0,   reqDoor: 5,  sprite: 'bed_3' },
@@ -108,36 +108,36 @@ export const BED_LEVELS = [
 // Door upgrade levels (1-indexed: level 1..11) — 5 distinct visual models
 export const DOOR_LEVELS = [
   null,
-  { lv: 1,  name: '老舊木門',   hp: 200,    costGold: 0,    costPower: 0,   sprite: 'door_1' },
-  { lv: 2,  name: '鐵皮門 I',   hp: 420,    costGold: 16,   costPower: 0,   sprite: 'door_2' },
-  { lv: 3,  name: '鐵皮門 II',  hp: 840,    costGold: 36,   costPower: 0,   sprite: 'door_2' },
-  { lv: 4,  name: '鐵門 III',   hp: 1680,   costGold: 72,   costPower: 0,   sprite: 'door_3' },
-  { lv: 5,  name: '加固鐵門',   hp: 3300,   costGold: 144,  costPower: 0,   sprite: 'door_3' },
-  { lv: 6,  name: '鋼門 I',     hp: 6200,   costGold: 288,  costPower: 8,   sprite: 'door_4' },
-  { lv: 7,  name: '鋼門 II',    hp: 12000,  costGold: 576,  costPower: 16,  sprite: 'door_4' },
-  { lv: 8,  name: '鋼門 III',   hp: 23500,  costGold: 1152, costPower: 32,  sprite: 'door_4' },
-  { lv: 9,  name: '重裝鋼門',   hp: 46000,  costGold: 2304, costPower: 64,  sprite: 'door_4' },
-  { lv: 10, name: '振金門 I',   hp: 90000,  costGold: 4608, costPower: 128, sprite: 'door_5' },
-  { lv: 11, name: '振金門 II',  hp: 175000, costGold: 9216, costPower: 256, sprite: 'door_5' },
+  { lv: 1,  name: '老舊木門',   hp: 260,    costGold: 0,    costPower: 0,   sprite: 'door_1' },
+  { lv: 2,  name: '鐵皮門 I',   hp: 520,    costGold: 16,   costPower: 0,   sprite: 'door_2' },
+  { lv: 3,  name: '鐵皮門 II',  hp: 1020,   costGold: 32,   costPower: 0,   sprite: 'door_2' },
+  { lv: 4,  name: '鐵門 III',   hp: 1980,   costGold: 64,   costPower: 0,   sprite: 'door_3' },
+  { lv: 5,  name: '加固鐵門',   hp: 3800,   costGold: 128,  costPower: 0,   sprite: 'door_3' },
+  { lv: 6,  name: '鋼門 I',     hp: 7200,   costGold: 256,  costPower: 8,   sprite: 'door_4' },
+  { lv: 7,  name: '鋼門 II',    hp: 13600,  costGold: 512,  costPower: 16,  sprite: 'door_4' },
+  { lv: 8,  name: '鋼門 III',   hp: 25500,  costGold: 1024, costPower: 32,  sprite: 'door_4' },
+  { lv: 9,  name: '重裝鋼門',   hp: 48000,  costGold: 2048, costPower: 64,  sprite: 'door_4' },
+  { lv: 10, name: '振金門 I',   hp: 90000,  costGold: 4096, costPower: 128, sprite: 'door_5' },
+  { lv: 11, name: '振金門 II',  hp: 168000, costGold: 8192, costPower: 256, sprite: 'door_5' },
 ];
 
 // Turret upgrade levels (1-indexed: level 1..14) + 4 specialized branches unlocked at Lv.4+
 export const TURRET_LEVELS = [
   null,
-  { lv: 1,  name: '簡易機槍台', dmg: 7,     range: 4.8, rate: 0.90, costGold: 8,     costPower: 0,    sprite: 'turret' },
-  { lv: 2,  name: '雙管土炮',   dmg: 14,    range: 5.1, rate: 0.88, costGold: 16,    costPower: 0,    sprite: 'turret' },
-  { lv: 3,  name: '鑄鐵火炮',   dmg: 28,    range: 5.4, rate: 0.85, costGold: 32,    costPower: 0,    sprite: 'turret_2' },
-  { lv: 4,  name: '重型機炮',   dmg: 56,    range: 5.7, rate: 0.82, costGold: 64,    costPower: 0,    sprite: 'turret_2' },
-  { lv: 5,  name: '黃銅連發炮', dmg: 112,   range: 6.0, rate: 0.80, costGold: 128,   costPower: 8,    sprite: 'turret_3' },
-  { lv: 6,  name: '穿甲炮台',   dmg: 224,   range: 6.3, rate: 0.78, costGold: 256,   costPower: 16,   sprite: 'turret_3' },
-  { lv: 7,  name: '高爆火砲',   dmg: 448,   range: 6.7, rate: 0.76, costGold: 512,   costPower: 32,   sprite: 'turret_4' },
-  { lv: 8,  name: '重鋼攻城炮', dmg: 896,   range: 7.1, rate: 0.74, costGold: 1024,  costPower: 64,   sprite: 'turret_4' },
-  { lv: 9,  name: '烈焰雙管炮', dmg: 1792,  range: 7.5, rate: 0.72, costGold: 2048,  costPower: 128,  sprite: 'turret_5' },
-  { lv: 10, name: '鎮魂重砲',   dmg: 3584,  range: 8.0, rate: 0.70, costGold: 4096,  costPower: 256,  sprite: 'turret_5' },
-  { lv: 11, name: '磁軌重砲',   dmg: 7168,  range: 8.4, rate: 0.68, costGold: 8192,  costPower: 512,  sprite: 'turret_5' },
-  { lv: 12, name: '電漿巨砲',   dmg: 14336, range: 8.8, rate: 0.66, costGold: 16384, costPower: 1024, sprite: 'turret_5' },
-  { lv: 13, name: '星隕火砲',   dmg: 28672, range: 9.2, rate: 0.64, costGold: 32768, costPower: 2048, sprite: 'turret_5' },
-  { lv: 14, name: '末日裁決砲', dmg: 57344, range: 9.6, rate: 0.62, costGold: 65536, costPower: 4096, sprite: 'turret_5' },
+  { lv: 1,  name: '簡易機槍台', dmg: 6,     range: 4.8, rate: 0.92, costGold: 8,     costPower: 0,    sprite: 'turret' },
+  { lv: 2,  name: '雙管土炮',   dmg: 12,    range: 5.1, rate: 0.90, costGold: 16,    costPower: 0,    sprite: 'turret' },
+  { lv: 3,  name: '鑄鐵火炮',   dmg: 24,    range: 5.4, rate: 0.88, costGold: 32,    costPower: 0,    sprite: 'turret_2' },
+  { lv: 4,  name: '重型機炮',   dmg: 47,    range: 5.7, rate: 0.86, costGold: 64,    costPower: 0,    sprite: 'turret_2' },
+  { lv: 5,  name: '黃銅連發炮', dmg: 92,    range: 6.0, rate: 0.84, costGold: 128,   costPower: 8,    sprite: 'turret_3' },
+  { lv: 6,  name: '穿甲炮台',   dmg: 178,   range: 6.3, rate: 0.82, costGold: 256,   costPower: 16,   sprite: 'turret_3' },
+  { lv: 7,  name: '高爆火砲',   dmg: 342,   range: 6.6, rate: 0.80, costGold: 512,   costPower: 32,   sprite: 'turret_4' },
+  { lv: 8,  name: '重鋼攻城炮', dmg: 655,   range: 6.9, rate: 0.78, costGold: 1024,  costPower: 64,   sprite: 'turret_4' },
+  { lv: 9,  name: '烈焰雙管炮', dmg: 1260,  range: 7.2, rate: 0.77, costGold: 2048,  costPower: 128,  sprite: 'turret_5' },
+  { lv: 10, name: '鎮魂重砲',   dmg: 2420,  range: 7.6, rate: 0.75, costGold: 4096,  costPower: 256,  sprite: 'turret_5' },
+  { lv: 11, name: '磁軌重砲',   dmg: 4650,  range: 8.0, rate: 0.74, costGold: 8192,  costPower: 512,  sprite: 'turret_5' },
+  { lv: 12, name: '電漿巨砲',   dmg: 8900,  range: 8.4, rate: 0.73, costGold: 16384, costPower: 1024, sprite: 'turret_5' },
+  { lv: 13, name: '星隕火砲',   dmg: 17100, range: 8.8, rate: 0.72, costGold: 32768, costPower: 2048, sprite: 'turret_5' },
+  { lv: 14, name: '末日裁決砲', dmg: 32800, range: 9.2, rate: 0.71, costGold: 65536, costPower: 4096, sprite: 'turret_5' },
 ];
 
 export const TURRET_BRANCH_UNLOCK_LV = 4;
@@ -147,45 +147,45 @@ export const TURRET_BRANCHES = {
     id: 'auto',
     name: '全自動機砲',
     short: '全自動',
-    desc: '極致射速（攻速 ×2.35），持續連發火力壓制',
+    desc: '極致射速（攻速 ×2.27），高持續單體火力壓制',
     sprite: 'turret_auto',
     dmgMult: 0.52,
-    rateMult: 0.42,
-    rangeMult: 0.96,
+    rateMult: 0.44,
+    rangeMult: 0.95,
     shots: 1,
     splashRadius: 0,
     projSpeed: 640,
-    costGold: 64,
+    costGold: 80,
     costPower: 0,
   },
   sniper: {
     id: 'sniper',
     name: '千里狙擊砲',
     short: '千里狙擊',
-    desc: '超遠射程（×1.85）與穿甲重擊（單發 ×2.35），極速彈道',
+    desc: '超遠射程（×1.75）與穿甲重擊（單發 ×2.00），跨房支援',
     sprite: 'turret_sniper',
-    dmgMult: 2.35,
+    dmgMult: 2.00,
     rateMult: 1.85,
-    rangeMult: 1.85,
+    rangeMult: 1.75,
     shots: 1,
     splashRadius: 0,
     projSpeed: 980,
-    costGold: 64,
+    costGold: 80,
     costPower: 0,
   },
   cannon: {
     id: 'cannon',
     name: '大口徑重砲',
     short: '大口徑',
-    desc: '重型高爆（傷害 ×2.15），命中附帶 1.9 格範圍濺射',
+    desc: '重型高爆（傷害 ×1.85），命中附帶 1.9 格 60% 範圍濺射',
     sprite: 'turret_cannon',
-    dmgMult: 2.15,
+    dmgMult: 1.85,
     rateMult: 1.65,
     rangeMult: 1.05,
     shots: 1,
     splashRadius: 1.9,
     projSpeed: 440,
-    costGold: 64,
+    costGold: 80,
     costPower: 0,
   },
   multi: {
@@ -194,13 +194,13 @@ export const TURRET_BRANCHES = {
     short: '並發',
     desc: '一次齊射 3 發（Lv.10+ 齊射 4 發）追蹤彈，同時打擊多目標',
     sprite: 'turret_multi',
-    dmgMult: 0.46,
-    rateMult: 1.15,
-    rangeMult: 1.08,
+    dmgMult: 0.42,
+    rateMult: 1.12,
+    rangeMult: 1.06,
     shots: 3,
     splashRadius: 0,
     projSpeed: 560,
-    costGold: 64,
+    costGold: 80,
     costPower: 0,
   },
 };
@@ -222,7 +222,7 @@ export function getTurretEffectiveStats(lv, branch = null) {
   }
   return {
     name: br.name,
-    dmg: Math.max(1, Math.round(base.dmg * br.dmgMult)),
+    dmg: Math.max(1, Math.round(base.dmg * (br.id === 'multi' && lv >= 10 ? 0.36 : br.dmgMult))),
     range: Math.round(base.range * br.rangeMult * 10) / 10,
     rate: Math.max(0.18, Math.round(base.rate * br.rateMult * 100) / 100),
     shots: br.id === 'multi' && lv >= 10 ? 4 : br.shots,
@@ -235,27 +235,27 @@ export function getTurretEffectiveStats(lv, branch = null) {
 // Game Console levels (Lv.1..5) — every level has its own unique model
 export const CONSOLE_LEVELS = [
   null,
-  { lv: 1, name: '舊型電腦',   pps: 0.5, costGold: 200,  costPower: 0, reqBed: 4, sprite: 'console' },
-  { lv: 2, name: 'CRT 遊戲機', pps: 2,   costGold: 400,  costPower: 0, reqBed: 5, sprite: 'console_2' },
-  { lv: 3, name: '超頻主機',   pps: 4,   costGold: 800,  costPower: 0, reqBed: 6, sprite: 'console_3' },
-  { lv: 4, name: '工業工作站', pps: 8,   costGold: 1600, costPower: 0, reqBed: 7, sprite: 'console_4' },
-  { lv: 5, name: '高壓發電台', pps: 16,  costGold: 3200, costPower: 0, reqBed: 8, sprite: 'console_5' },
+  { lv: 1, name: '舊型電腦',   pps: 1.2, costGold: 160,  costPower: 0, reqBed: 4, sprite: 'console' },
+  { lv: 2, name: 'CRT 遊戲機', pps: 3,   costGold: 320,  costPower: 0, reqBed: 5, sprite: 'console_2' },
+  { lv: 3, name: '超頻主機',   pps: 6,   costGold: 640,  costPower: 0, reqBed: 6, sprite: 'console_3' },
+  { lv: 4, name: '工業工作站', pps: 12,  costGold: 1280, costPower: 0, reqBed: 7, sprite: 'console_4' },
+  { lv: 5, name: '高壓發電台', pps: 24,  costGold: 2560, costPower: 0, reqBed: 8, sprite: 'console_5' },
 ];
 
 // Ore Mine levels (Lv.1..4) — every level has its own unique model
 export const MINE_LEVELS = [
   null,
-  { lv: 1, name: '銅礦機',   gps: 8,   costGold: 0, costPower: 128,  sprite: 'mine' },
-  { lv: 2, name: '銀礦機',   gps: 32,  costGold: 0, costPower: 512,  sprite: 'mine_2' },
-  { lv: 3, name: '金礦機',   gps: 128, costGold: 0, costPower: 2048, sprite: 'mine_3' },
-  { lv: 4, name: '鑽石礦機', gps: 512, costGold: 0, costPower: 4096, sprite: 'mine_4' },
+  { lv: 1, name: '銅礦機',   gps: 12,  costGold: 0, costPower: 48,  sprite: 'mine' },
+  { lv: 2, name: '銀礦機',   gps: 36,  costGold: 0, costPower: 144, sprite: 'mine_2' },
+  { lv: 3, name: '金礦機',   gps: 112, costGold: 0, costPower: 384, sprite: 'mine_3' },
+  { lv: 4, name: '鑽石礦機', gps: 360, costGold: 0, costPower: 960, sprite: 'mine_4' },
 ];
 
 // Repair Bench levels (Lv.1..2) — every level has its own unique model
 export const REPAIR_LEVELS = [
   null,
-  { lv: 1, name: '維修台 I',  healPct: 0.02,  costGold: 0, costPower: 64,  sprite: 'repair' },
-  { lv: 2, name: '維修台 II', healPct: 0.035, costGold: 0, costPower: 256, sprite: 'repair_2' },
+  { lv: 1, name: '維修台 I',  healPct: 0.016, costGold: 0, costPower: 48,  sprite: 'repair' },
+  { lv: 2, name: '維修台 II', healPct: 0.028, costGold: 0, costPower: 128, sprite: 'repair_2' },
 ];
 
 // Special single-instance gadgets per room (High-Tech, Black-Tech, Honey Badger Workshop)
@@ -267,7 +267,7 @@ export const GADGET_DEFS = {
     name: '老舊冰箱',
     desc: '降低攻擊房門的獵夢者 20% 攻速',
     costGold: 0,
-    costPower: 256,
+    costPower: 128,
     maxPerRoom: 1,
     sprite: 'fridge',
   },
@@ -275,9 +275,9 @@ export const GADGET_DEFS = {
     id: 'atm',
     category: 'hightech',
     name: '鐵製取款機',
-    desc: '炮台每次攻擊額外竊取金幣',
+    desc: '炮台每次攻擊額外竊取金幣（隨炮台等級成長）',
     costGold: 0,
-    costPower: 256,
+    costPower: 128,
     maxPerRoom: 1,
     sprite: 'atm',
   },
@@ -285,9 +285,9 @@ export const GADGET_DEFS = {
     id: 'talisman',
     category: 'hightech',
     name: '符咒彈射器',
-    desc: '獵夢者施放技能時有 30% 機率將其定身 3 秒',
+    desc: '獵夢者施放技能時有 30% 機率將其定身 2.2 秒',
     costGold: 0,
-    costPower: 512,
+    costPower: 192,
     maxPerRoom: 1,
     sprite: 'talisman',
   },
@@ -295,9 +295,9 @@ export const GADGET_DEFS = {
     id: 'shield',
     category: 'hightech',
     name: '黃銅能量罩',
-    desc: '房門血量低於 30% 時自動觸發 3 秒無敵（冷卻 25 秒）',
+    desc: '房門血量低於 30% 時自動觸發 3 秒無敵（冷卻 28 秒）',
     costGold: 0,
-    costPower: 512,
+    costPower: 192,
     maxPerRoom: 1,
     sprite: 'shield',
   },
@@ -318,7 +318,7 @@ export const GADGET_DEFS = {
     name: '門前倒刺',
     desc: '獵夢者攻擊房門時，每次反傷其 1% 最大生命值',
     costGold: 0,
-    costPower: 128,
+    costPower: 80,
     maxPerRoom: 1,
     sprite: 'spikes',
   },
@@ -326,9 +326,9 @@ export const GADGET_DEFS = {
     id: 'trap',
     category: 'blacktech',
     name: '鐵網誘捕裝置',
-    desc: '獵夢者血量低於 35% 時發射鐵網束縛 3.5 秒（冷卻 20 秒）',
+    desc: '獵夢者血量低於 35% 時發射鐵網束縛 2.5 秒（冷卻 24 秒）',
     costGold: 0,
-    costPower: 512,
+    costPower: 192,
     maxPerRoom: 1,
     sprite: 'trap',
   },
@@ -336,9 +336,9 @@ export const GADGET_DEFS = {
     id: 'guillotine',
     category: 'blacktech',
     name: '處決斷頭台',
-    desc: '獵夢者血量低於 20% 靠近時斬殺 10% 最大生命值（冷卻 18 秒）',
+    desc: '獵夢者血量低於 20% 靠近時斬殺 10% 最大生命值（無視半數減傷，冷卻 20 秒）',
     costGold: 0,
-    costPower: 512,
+    costPower: 224,
     maxPerRoom: 1,
     sprite: 'guillotine',
   },
@@ -347,9 +347,9 @@ export const GADGET_DEFS = {
     id: 'watchtower',
     category: 'workshop',
     name: '瞭望台',
-    desc: '提升房內所有炮台 +25% 攻擊射程，強化跨房協防',
+    desc: '提升房內所有炮台 +22% 攻擊射程，強化跨房協防',
     costGold: 0,
-    costPower: 256,
+    costPower: 128,
     maxPerRoom: 1,
     sprite: 'watchtower',
   },
@@ -357,9 +357,9 @@ export const GADGET_DEFS = {
     id: 'accelerator',
     category: 'workshop',
     name: '機械加速器',
-    desc: '原版工坊強化：提升房內所有炮台 +50% 射擊速度',
+    desc: '原版工坊強化：提升房內所有炮台 +40% 射擊速度',
     costGold: 0,
-    costPower: 384,
+    costPower: 192,
     maxPerRoom: 1,
     sprite: 'accelerator',
   },
@@ -367,9 +367,9 @@ export const GADGET_DEFS = {
     id: 'coil',
     category: 'workshop',
     name: '電磁線圈',
-    desc: '獵夢者越靠近房門，全房炮台攻速越快（最高 +40%）且每秒脈衝電擊',
+    desc: '獵夢者越靠近房門，全房炮台攻速越快（最高 +30%）且每秒脈衝電擊',
     costGold: 0,
-    costPower: 512,
+    costPower: 224,
     maxPerRoom: 1,
     sprite: 'coil',
   },
@@ -404,7 +404,7 @@ export const HUNTER_DROP_DEFS = {
   book: {
     id: 'book',
     name: '經驗古書',
-    desc: '立即獲得 +95 經驗',
+    desc: '立即獲得大量經驗（35% 升級需求）',
     sprite: 'drop_book',
   },
   boots: {
@@ -416,25 +416,25 @@ export const HUNTER_DROP_DEFS = {
   vamp_fang: {
     id: 'vamp_fang',
     name: '吸血尖牙',
-    desc: '攻門回復 1.5% 最大生命',
+    desc: '攻門回復 1.0% 最大生命（最高 4 層）',
     sprite: 'drop_vamp',
   },
   iron_cloak: {
     id: 'iron_cloak',
     name: '暗影披風',
-    desc: '受到傷害 -8%（最高 48%）',
+    desc: '受到傷害 -5%（最高 30%）',
     sprite: 'drop_cloak',
   },
   corrode_claw: {
     id: 'corrode_claw',
     name: '蝕鐵利爪',
-    desc: '攻門附加房門 1.0% 最大血量破甲傷',
+    desc: '攻門附加房門 0.8% 最大血量破甲傷（最高 4 層）',
     sprite: 'drop_claw',
   },
   soul_lantern: {
     id: 'soul_lantern',
     name: '引魂提燈',
-    desc: '倀鬼攻擊力與移速 +15%',
+    desc: '倀鬼攻擊力與移速 +12%',
     sprite: 'drop_lantern',
   },
   blink_charm: {
@@ -462,19 +462,19 @@ export const HUNTER_PASSIVES = [
 // Early game: thick HP, moderate-low ATK. Late game: powerful exponential scaling with NO level cap!
 export const HUNTER_LEVELS = [
   null,
-  { lv: 1,  maxHp: 750,     atk: 9,     xpNext: 90,   speed: 152 },
-  { lv: 2,  maxHp: 1320,    atk: 16,    xpNext: 160,  speed: 156 },
-  { lv: 3,  maxHp: 2300,    atk: 28,    xpNext: 260,  speed: 160 },
-  { lv: 4,  maxHp: 4000,    atk: 54,    xpNext: 520,  speed: 164 },
-  { lv: 5,  maxHp: 7100,    atk: 112,   xpNext: 740,  speed: 168 },
-  { lv: 6,  maxHp: 12800,   atk: 225,   xpNext: 960,  speed: 172 },
-  { lv: 7,  maxHp: 23400,   atk: 440,   xpNext: 1200, speed: 176 },
-  { lv: 8,  maxHp: 42800,   atk: 860,   xpNext: 1450, speed: 180 },
-  { lv: 9,  maxHp: 78500,   atk: 1660,  xpNext: 1720, speed: 184 },
-  { lv: 10, maxHp: 145000,  atk: 3200,  xpNext: 2050, speed: 188 },
-  { lv: 11, maxHp: 268000,  atk: 6200,  xpNext: 2450, speed: 192 },
-  { lv: 12, maxHp: 495000,  atk: 12000, xpNext: 2900, speed: 196 },
-  { lv: 13, maxHp: 915000,  atk: 23200, xpNext: 3450, speed: 200 },
+  { lv: 1,  maxHp: 1100,    atk: 8,     xpNext: 125,  speed: 155 },
+  { lv: 2,  maxHp: 1980,    atk: 15,    xpNext: 210,  speed: 159 },
+  { lv: 3,  maxHp: 3500,    atk: 28,    xpNext: 325,  speed: 163 },
+  { lv: 4,  maxHp: 6200,    atk: 55,    xpNext: 455,  speed: 167 },
+  { lv: 5,  maxHp: 11000,   atk: 108,   xpNext: 600,  speed: 171 },
+  { lv: 6,  maxHp: 19600,   atk: 215,   xpNext: 770,  speed: 175 },
+  { lv: 7,  maxHp: 35200,   atk: 425,   xpNext: 960,  speed: 179 },
+  { lv: 8,  maxHp: 63500,   atk: 830,   xpNext: 1170, speed: 183 },
+  { lv: 9,  maxHp: 115000,  atk: 1620,  xpNext: 1400, speed: 187 },
+  { lv: 10, maxHp: 210000,  atk: 3150,  xpNext: 1660, speed: 191 },
+  { lv: 11, maxHp: 382000,  atk: 6100,  xpNext: 1960, speed: 195 },
+  { lv: 12, maxHp: 695000,  atk: 11800, xpNext: 2300, speed: 199 },
+  { lv: 13, maxHp: 1270000, atk: 22800, xpNext: 2700, speed: 203 },
 ];
 
 export function getHunterLevelSpec(lv) {
@@ -484,9 +484,9 @@ export function getHunterLevelSpec(lv) {
   const extra = n - (HUNTER_LEVELS.length - 1);
   return {
     lv: n,
-    maxHp: Math.round(base.maxHp * Math.pow(1.78, extra)),
-    atk: Math.round(base.atk * Math.pow(1.88, extra)),
-    xpNext: Math.round(base.xpNext * Math.pow(1.24, extra)),
+    maxHp: Math.round(base.maxHp * Math.pow(1.83, extra)),
+    atk: Math.round(base.atk * Math.pow(1.92, extra)),
+    xpNext: Math.round(base.xpNext * Math.pow(1.20, extra)),
     speed: Math.min(226, base.speed + extra * 3),
   };
 }
@@ -494,18 +494,18 @@ export function getHunterLevelSpec(lv) {
 // Independent 倀鬼 Minion levels — thick early HP, moderate-low early ATK, NO level cap, slightly weaker than Hunter
 export const MINION_LEVELS = [
   null,
-  { lv: 1,  maxHp: 560,    atk: 6,     xpNext: 68,   speed: 143 },
-  { lv: 2,  maxHp: 970,    atk: 11,    xpNext: 115,  speed: 147 },
-  { lv: 3,  maxHp: 1700,   atk: 19,    xpNext: 175,  speed: 151 },
-  { lv: 4,  maxHp: 2950,   atk: 36,    xpNext: 440,  speed: 155 },
-  { lv: 5,  maxHp: 5300,   atk: 95,    xpNext: 600,  speed: 159 },
-  { lv: 6,  maxHp: 9700,   atk: 205,   xpNext: 760,  speed: 163 },
-  { lv: 7,  maxHp: 18000,  atk: 420,   xpNext: 920,  speed: 167 },
-  { lv: 8,  maxHp: 33000,  atk: 850,   xpNext: 1060, speed: 171 },
-  { lv: 9,  maxHp: 61000,  atk: 1720,  xpNext: 1220, speed: 175 },
-  { lv: 10, maxHp: 114000, atk: 3400,  xpNext: 1420, speed: 179 },
-  { lv: 11, maxHp: 212000, atk: 6700,  xpNext: 1680, speed: 183 },
-  { lv: 12, maxHp: 395000, atk: 13300, xpNext: 2020, speed: 187 },
+  { lv: 1,  maxHp: 680,    atk: 5,     xpNext: 105,  speed: 146 },
+  { lv: 2,  maxHp: 1240,   atk: 9,     xpNext: 175,  speed: 150 },
+  { lv: 3,  maxHp: 2250,   atk: 16,    xpNext: 270,  speed: 154 },
+  { lv: 4,  maxHp: 4000,   atk: 32,    xpNext: 380,  speed: 158 },
+  { lv: 5,  maxHp: 7150,   atk: 63,    xpNext: 500,  speed: 162 },
+  { lv: 6,  maxHp: 12800,  atk: 125,   xpNext: 640,  speed: 166 },
+  { lv: 7,  maxHp: 23000,  atk: 245,   xpNext: 800,  speed: 170 },
+  { lv: 8,  maxHp: 41500,  atk: 480,   xpNext: 980,  speed: 174 },
+  { lv: 9,  maxHp: 75000,  atk: 940,   xpNext: 1180, speed: 178 },
+  { lv: 10, maxHp: 136000, atk: 1830,  xpNext: 1400, speed: 182 },
+  { lv: 11, maxHp: 248000, atk: 3550,  xpNext: 1650, speed: 186 },
+  { lv: 12, maxHp: 452000, atk: 6850,  xpNext: 1940, speed: 190 },
 ];
 
 export function getMinionLevelSpec(lv) {
@@ -515,37 +515,37 @@ export function getMinionLevelSpec(lv) {
   const extra = n - (MINION_LEVELS.length - 1);
   return {
     lv: n,
-    maxHp: Math.round(base.maxHp * Math.pow(1.80, extra)),
-    atk: Math.round(base.atk * Math.pow(1.90, extra)),
-    xpNext: Math.round(base.xpNext * Math.pow(1.24, extra)),
+    maxHp: Math.round(base.maxHp * Math.pow(1.83, extra)),
+    atk: Math.round(base.atk * Math.pow(1.91, extra)),
+    xpNext: Math.round(base.xpNext * Math.pow(1.20, extra)),
     speed: Math.min(212, base.speed + extra * 2),
   };
 }
 
-export const MINION_XP_DOOR_HIT = 28;
-export const MINION_XP_DOOR_BREAK = 90;
+export const MINION_XP_DOOR_HIT = 17;
+export const MINION_XP_DOOR_BREAK = 60;
 
 export const HUNTER_XP_DOOR_HIT = 15;
-export const HUNTER_XP_KILL = 150;
+export const HUNTER_XP_KILL = 160;
 export const HUNTER_XP_BUILDING_DESTROY = 18;
 export const HUNTER_XP_RELIC_SMASH = 38;
-export const HUNTER_DROP_INTERVAL = 18;
+export const HUNTER_DROP_INTERVAL = 20;
 export const HUNTER_DROP_TTL = 28;
-export const HUNTER_DROP_MAX = 6;
+export const HUNTER_DROP_MAX = 5;
 
 export const MYSTERY_BOX_COST = 20;
 export const MYSTERY_BOX_CD = 25;
 
-export const SKILL_REPAIR_CD = 18;
-export const SKILL_FRENZY_CD = 19;
+export const SKILL_REPAIR_CD = 20;
+export const SKILL_FRENZY_CD = 18;
 export const SKILL_FRENZY_DUR = 4.0;
-export const SKILL_SHOCK_CD = 23;
-export const SKILL_SHOCK_DUR = 3.0;
-export const SKILL_SHADOW_CD = 24;
+export const SKILL_SHOCK_CD = 22;
+export const SKILL_SHOCK_DUR = 3.2;
+export const SKILL_SHADOW_CD = 22;
 export const SKILL_SHADOW_DUR = 4.5;
-export const SKILL_SIPHON_CD = 28;
+export const SKILL_SIPHON_CD = 26;
 export const SKILL_SIPHON_DUR = 5.0;
-export const SKILL_CLONE_CD = 48;
+export const SKILL_CLONE_CD = 44;
 export const SKILL_CLONE_DUR = 20.0;
 
 export function getBedSpriteKey(lv) {
