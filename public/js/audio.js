@@ -620,6 +620,39 @@ export class SoundEngine {
       });
     }
   }
+
+  playBellToll() {
+    if (!this.ensure()) return;
+    // Deep bronze temple bell harmonic strike
+    const partials = [220, 443, 668, 912];
+    partials.forEach((f, idx) => {
+      this._voice({
+        type: 'sine',
+        freq: f,
+        start: idx * 0.008,
+        attack: 0.006,
+        dur: 1.05 - idx * 0.18,
+        gain: 0.075 / (idx * 0.8 + 1),
+        pan: -0.15 + idx * 0.1,
+        reverb: 0.72,
+        delay: 0.30,
+      });
+    });
+  }
+
+  playWaveClear() {
+    if (!this.ensure()) return;
+    const notes = [329.63, 392.0, 493.88, 659.25];
+    notes.forEach((n, i) => {
+      this._voice({ type: 'triangle', freq: n, start: i * 0.07, attack: 0.015, dur: 0.52, gain: 0.058, pan: -0.25 + i * 0.16, reverb: 0.45, delay: 0.22 });
+    });
+  }
+
+  playPing() {
+    if (!this.ensure()) return;
+    this._voice({ type: 'sine', freq: 740, start: 0, attack: 0.006, dur: 0.14, gain: 0.065, reverb: 0.28 });
+    this._voice({ type: 'sine', freq: 987.77, start: 0.08, attack: 0.006, dur: 0.22, gain: 0.058, reverb: 0.35 });
+  }
 }
 
 export const sound = new SoundEngine();

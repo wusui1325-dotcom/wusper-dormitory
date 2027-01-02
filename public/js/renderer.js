@@ -7,9 +7,9 @@ import {
   getBedSpriteKey, getDoorSpriteKey, getBuildingSpriteKey, getHunterSpriteKey, getHunterTitle,
   normalizeGameMode, getRoomDefsForMode, getRoomBedCoords,
   createMapGrid, isTileInRoom, getRoomInteriorTiles,
-} from './constants.js?v=20261228-13';
+} from './constants.js?v=20270102-1';
 
-const VER = '20261228-13';
+const VER = '20270102-1';
 const V = (p) => `${p}?v=${VER}`;
 
 const ASSET_FILES = {
@@ -32,7 +32,7 @@ const ASSET_FILES = {
   door_3: V('/assets/door_3.png'),
   door_4: V('/assets/door_4.png'),
   door_5: V('/assets/door_5.png'),
-  // Turrets (5 independent upgrade models)
+  // Turrets (5 tier models + 5 branch models)
   turret: V('/assets/turret.png'),
   turret_2: V('/assets/turret_2.png'),
   turret_3: V('/assets/turret_3.png'),
@@ -42,6 +42,7 @@ const ASSET_FILES = {
   turret_sniper: V('/assets/turret_sniper.png'),
   turret_cannon: V('/assets/turret_cannon.png'),
   turret_multi: V('/assets/turret_multi.png'),
+  turret_frost: V('/assets/turret_frost.png'),
   // Consoles (5 independent upgrade models)
   console: V('/assets/console.png'),
   console_2: V('/assets/console_2.png'),
@@ -56,20 +57,23 @@ const ASSET_FILES = {
   // Repair Benches (2 independent upgrade models)
   repair: V('/assets/repair.png'),
   repair_2: V('/assets/repair_2.png'),
-  // High-Tech, Black-Tech, Workshop & Lucky Grave (12 independent models)
+  // High-Tech, Black-Tech, Workshop & Lucky Grave (15 independent models)
   talisman: V('/assets/talisman.png'),
   fridge: V('/assets/fridge.png'),
   shield: V('/assets/shield.png'),
+  battery: V('/assets/battery.png'),
   atm: V('/assets/atm.png'),
   trap: V('/assets/trap.png'),
   spikes: V('/assets/spikes.png'),
   guillotine: V('/assets/guillotine.png'),
+  cursed_bell: V('/assets/cursed_bell.png'),
   watchtower: V('/assets/watchtower.png'),
   accelerator: V('/assets/accelerator.png'),
   coil: V('/assets/coil.png'),
+  turret_smith: V('/assets/turret_smith.png'),
   mystery_box: V('/assets/mystery_box.png'),
   grave: V('/assets/grave.png'),
-  // Hunter hallway equipment drops (6 independent models)
+  // Hunter hallway equipment drops (12 independent models)
   drop_axe: V('/assets/drop_axe.png'),
   drop_amulet: V('/assets/drop_amulet.png'),
   drop_armor: V('/assets/drop_armor.png'),
@@ -86,11 +90,13 @@ const ASSET_FILES = {
   floor_room: V('/assets/floor_room.jpg'),
   floor_hall: V('/assets/floor_hall.jpg'),
   wall: V('/assets/wall.jpg'),
-  // Map zones, broken door & projectiles
+  // Map zones, broken door, projectiles & generated resource icons
   heal_zone: V('/assets/heal_zone.png'),
   door_broken: V('/assets/door_broken.png'),
   proj_1: V('/assets/proj_1.png'),
   proj_2: V('/assets/proj_2.png'),
+  icon_gold: V('/assets/icon_gold.png'),
+  icon_power: V('/assets/icon_power.png'),
 };
 
 const STATIC_MAP_KEYS = new Set(['floor_room', 'floor_hall', 'wall', 'heal_zone']);
@@ -108,6 +114,7 @@ export class GameRenderer {
     this.vw = window.innerWidth;
     this.vh = window.innerHeight;
     this.dpr = 1;
+    this.lowPowerMode = false;
     this.safeTop = 0;
     this.minimapRect = { x: 0, y: 0, w: 0, h: 0 };
     this.minimapDragging = false;
@@ -115,9 +122,11 @@ export class GameRenderer {
     this._rebuildInteriorCache();
     this._frameCount = 0;
     this._seenSmoothKeys = new Set();
+    this._sleeperMap = new Map();
+    this._blackoutGrad = null;
 
     // Offscreen pre-rendered static map (hallway + room floors + 350+ walls + 4 heal zones)
-    // Drawn as ONE single blit per frame for rock-solid 120fps
+    // Drawn as ONE single blit per frame for rock-solid high FPS
     this.staticMapCanvas = document.createElement('canvas');
     this.staticMapCanvas.width = WORLD_W;
     this.staticMapCanvas.height = WORLD_H;
@@ -137,6 +146,7 @@ export class GameRenderer {
     this.shockwaves = [];
     this.arcs = [];
     this.slashes = [];
+    this.pings = [];
     this.doorHits = new Map();
     this.particles = [];
     this.smoothPos = new Map();
@@ -321,22 +331,51 @@ export class GameRenderer {
 
   getSmoothXY(key, x, y, dt) {
     this._seenSmoothKeys.add(key);
+    const now = performance.now();
     let cur = this.smoothPos.get(key);
     if (!cur || Math.hypot(x - cur.x, y - cur.y) > 180) {
-      cur = { x, y, angle: 0 };
+      cur = { x, y, tx: x, ty: y, vx: 0, vy: 0, lastSnapTs: now, angle: 0 };
       this.smoothPos.set(key, cur);
       return cur;
     }
-    const dx = x - cur.x;
-    const dy = y - cur.y;
+    // Update estimated velocity only when authoritative target changes
+    if (x !== cur.tx || y !== cur.ty) {
+      const snapDt = Math.max(0.02, Math.min(0.25, (now - cur.lastSnapTs) / 1000));
+      const newVx = (x - cur.tx) / snapDt;
+      const newVy = (y - cur.ty) / snapDt;
+      cur.vx = cur.vx * 0.35 + newVx * 0.65;
+      cur.vy = cur.vy * 0.35 + newVy * 0.65;
+      cur.tx = x;
+      cur.ty = y;
+      cur.lastSnapTs = now;
+    } else if (now - cur.lastSnapTs > 130) {
+      cur.vx *= 0.8;
+      cur.vy *= 0.8;
+    }
+    // Light bounded dead-reckoning (max 65ms lead) reduces perceived multiplayer latency
+    const leadSec = Math.min(0.065, Math.max(0, (now - cur.lastSnapTs) / 1000));
+    const goalX = cur.tx + cur.vx * leadSec;
+    const goalY = cur.ty + cur.vy * leadSec;
+    const dx = goalX - cur.x;
+    const dy = goalY - cur.y;
     if (dx * dx + dy * dy > 0.25) {
       cur.angle = Math.atan2(dy, dx);
     }
-    const smoothK = this.isWeakNet ? 13 : 20;
+    const smoothK = this.isWeakNet ? 14 : 22;
     const alpha = 1 - Math.exp(-smoothK * dt);
     cur.x += dx * alpha;
     cur.y += dy * alpha;
     return cur;
+  }
+
+  addPing(x, y, label, role = 'sleeper') {
+    if (this.pings.length >= 8) this.pings.shift();
+    this.pings.push({ x, y, label, role, life: 4.0, maxLife: 4.0 });
+  }
+
+  setLowPowerMode(enabled) {
+    this.lowPowerMode = !!enabled;
+    this.resize();
   }
 
   addFloater(x, y, text, color = '#e6e1d6') {
@@ -379,15 +418,18 @@ export class GameRenderer {
       isCrit,
     });
     const sparkColor = dmg <= 0 ? '#e5c16c' : (isCrit ? '#ff9f5a' : '#e27d60');
-    this.addBurstParticles(px, py, sparkColor, isCrit ? 14 : 9);
+    const cnt = this.lowPowerMode ? (isCrit ? 6 : 4) : (isCrit ? 12 : 8);
+    this.addBurstParticles(px, py, sparkColor, cnt);
   }
 
   addBurstParticles(px, py, color = '#d9a46c', count = 12) {
-    for (let i = 0; i < count; i++) {
+    const maxParticles = this.lowPowerMode ? 55 : (this.vw <= 768 ? 110 : 180);
+    const actualCount = this.lowPowerMode ? Math.max(2, Math.floor(count * 0.5)) : count;
+    for (let i = 0; i < actualCount; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = 48 + Math.random() * 140;
       const life = 0.24 + Math.random() * 0.28;
-      if (this.particles.length >= 140) this.particles.shift();
+      if (this.particles.length >= maxParticles) this.particles.shift();
       this.particles.push({
         x: px + (Math.random() - 0.5) * 10,
         y: py + (Math.random() - 0.5) * 10,
@@ -399,23 +441,20 @@ export class GameRenderer {
         maxLife: life,
       });
     }
-    const maxParticles = this.vw <= 768 ? 130 : 200;
-    if (this.particles.length > maxParticles) {
-      this.particles.splice(0, this.particles.length - maxParticles);
-    }
   }
 
   resize() {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     if (w <= 0 || h <= 0) return;
-    const maxDpr = w <= 640 ? 1.25 : (w <= 1024 ? 1.5 : 2);
+    const maxDpr = this.lowPowerMode ? 1.0 : (w <= 640 ? 1.25 : (w <= 1024 ? 1.5 : 2));
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     const cw = Math.floor(w * dpr);
     const ch = Math.floor(h * dpr);
     this.vw = w;
     this.vh = h;
     this.dpr = dpr;
+    this._blackoutGrad = null;
     if (typeof getComputedStyle !== 'undefined') {
       this.safeTop = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-t')) || 0;
     }
@@ -567,6 +606,10 @@ export class GameRenderer {
       inf.y -= 26 * dt;
       if (inf.life <= 0) this.incomeFloaters.splice(i, 1);
     }
+    for (let i = this.pings.length - 1; i >= 0; i--) {
+      this.pings[i].life -= dt;
+      if (this.pings[i].life <= 0) this.pings.splice(i, 1);
+    }
 
     if (this.cam.lockedToPlayer && state) {
       let target = null;
@@ -638,8 +681,12 @@ export class GameRenderer {
     }
 
     // 2. Dynamic room overlays, grid, selection & labels (viewport culled)
-    const sleeperById = new Map();
-    for (const s of state.sleepers) sleeperById.set(s.id, s);
+    const sleeperById = this._sleeperMap;
+    sleeperById.clear();
+    for (let i = 0; i < state.sleepers.length; i++) {
+      const s = state.sleepers[i];
+      sleeperById.set(s.id, s);
+    }
     const mySleeper = sleeperById.get(myPlayerId) || null;
     const showUpgradeHighlights = !!(mySleeper && mySleeper.alive && mySleeper.state === 'sleeping');
     const upPulse = 0.5 + 0.5 * Math.sin(state.elapsed * 4.5);
@@ -745,18 +792,19 @@ export class GameRenderer {
       const livingOwners = (rState.beds && rState.beds.length > 0)
         ? rState.beds.map(b => b.ownerId ? sleeperById.get(b.ownerId) : null).filter(o => o && o.alive)
         : (rState.ownerId ? [sleeperById.get(rState.ownerId)].filter(Boolean) : []);
-      ctx.fillStyle = isMine ? '#e8cfa0' : (rState.isDuo ? '#a7d7ff' : (rState.hasGrave ? '#d9bc7a' : 'rgba(220, 215, 205, 0.65)'));
+      ctx.fillStyle = isMine ? '#e8cfa0' : (rState.isDuo ? '#b7cadc' : (rState.hasGrave ? '#d9bc7a' : 'rgba(220, 215, 205, 0.65)'));
       ctx.font = '600 11px "Noto Sans TC", sans-serif';
       ctx.textAlign = 'left';
       const ms = state.modeState;
       const isBountyRoom = ms?.kind === 'chaos_royale' && ms.bountyRoomId === rState.id;
+      const isRichestRoom = ms?.kind === 'gold_rush' && ms.richestRoomId === rState.id;
       const isLureRoom = (ms?.kind === 'chaos_royale' || ms?.kind === 'traitor') && ms.lureRoomId === rState.id;
-      if (isBountyRoom || isLureRoom) {
+      if (isBountyRoom || isLureRoom || isRichestRoom) {
         ctx.save();
         ctx.strokeStyle = isLureRoom
-          ? `rgba(239, 68, 68, ${(0.65 + 0.3 * upPulse).toFixed(2)})`
-          : `rgba(250, 204, 21, ${(0.65 + 0.3 * upPulse).toFixed(2)})`;
-        ctx.lineWidth = isLureRoom ? 4 : 3.2;
+          ? `rgba(196, 68, 68, ${(0.62 + 0.3 * upPulse).toFixed(2)})`
+          : `rgba(218, 174, 78, ${(0.62 + 0.3 * upPulse).toFixed(2)})`;
+        ctx.lineWidth = isLureRoom ? 3.8 : 3.0;
         for (const [bx, by, bw, bh] of rects) {
           ctx.strokeRect(bx * TILE_SIZE + 2, by * TILE_SIZE + 2, bw * TILE_SIZE - 4, bh * TILE_SIZE - 4);
         }
@@ -764,8 +812,8 @@ export class GameRenderer {
       }
       const graveTag = rState.hasGrave ? ' [聚財+20%]' : '';
       const overdriveTag = rState.overdriveTimer > 0 ? ' [超載]' : '';
-      const bountyTag = isBountyRoom ? ' [👑懸賞+30%]' : '';
-      const lureTag = isLureRoom ? ' [🎯引鬼目標]' : '';
+      const bountyTag = isBountyRoom ? ' [懸賞+30%]' : (isRichestRoom ? ' [首富目標]' : '');
+      const lureTag = isLureRoom ? ' [引鬼目標]' : '';
       const duoTag = rState.isDuo ? ` [${livingOwners.length}/2人]` : '';
       let label;
       if (livingOwners.length > 0) {
@@ -807,7 +855,7 @@ export class GameRenderer {
 
       for (const b of rState.buildings) {
         const canUp = isMine && this.canUpgradeBuilding(b, mySleeper, rState);
-        this.drawBuilding(ctx, b, rState, canUp, upPulse);
+        this.drawBuilding(ctx, b, rState, canUp, upPulse, state);
       }
     }
 
@@ -826,7 +874,15 @@ export class GameRenderer {
       const pImg = p.lv >= 6 ? this.images.proj_2 : this.images.proj_1;
       ctx.save();
       ctx.translate(pp.x, pp.y);
-      if (pImg) {
+      if (p.branch === 'frost') {
+        ctx.fillStyle = '#9bb5c9';
+        ctx.strokeStyle = '#dce8f2';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.min(7, 4 + p.lv * 0.25), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (pImg) {
         ctx.rotate(pp.angle || 0);
         const sz = p.lv >= 6 ? 26 : Math.min(22, 16 + p.lv * 0.9);
         ctx.drawImage(pImg, -sz / 2, -sz / 2, sz, sz);
@@ -873,7 +929,7 @@ export class GameRenderer {
       }
     }
 
-    // 9. Attack Slashes, Debris Particles, Shockwaves & Floating Combat Text
+    // 9. Attack Slashes, Debris Particles, Shockwaves, Tactical Pings & Floating Combat Text
     for (const sl of this.slashes) {
       if (sl.x < visL || sl.x > visR || sl.y < visT || sl.y > visB) continue;
       const p = 1 - (sl.life / sl.maxLife);
@@ -928,6 +984,32 @@ export class GameRenderer {
       ctx.restore();
     }
 
+    for (const pg of this.pings) {
+      if (pg.x < visL - 80 || pg.x > visR + 80 || pg.y < visT - 80 || pg.y > visB + 80) continue;
+      const frac = pg.life / pg.maxLife;
+      const wave = ((1 - frac) * 3) % 1;
+      const col = pg.role === 'hunter' ? '#d46a6a' : '#e0b868';
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, frac * 2.2) * (1 - wave * 0.75);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(pg.x, pg.y, 18 + wave * 42, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = Math.min(1, frac * 2.5);
+      ctx.font = '700 12px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(10, 12, 16, 0.88)';
+      const pw = ctx.measureText(pg.label).width + 14;
+      ctx.fillRect(pg.x - pw / 2, pg.y - 34, pw, 18);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(pg.x - pw / 2, pg.y - 34, pw, 18);
+      ctx.fillStyle = col;
+      ctx.fillText(pg.label, pg.x, pg.y - 21);
+      ctx.restore();
+    }
+
     for (const f of this.floaters) {
       if (f.x < visL || f.x > visR || f.y < visT || f.y > visB) continue;
       ctx.save();
@@ -941,7 +1023,9 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Production floating coin/bolt popups (top-right of bed/mine/console)
+    // Production floating gold/power popups using generated PNG icons
+    const goldIco = this.images.icon_gold;
+    const powerIco = this.images.icon_power;
     for (const inf of this.incomeFloaters) {
       if (inf.x < visL || inf.x > visR || inf.y < visT || inf.y > visB) continue;
       const p = inf.life / inf.maxLife;
@@ -952,39 +1036,22 @@ export class GameRenderer {
 
       const isGold = inf.kind === 'gold';
       const label = `+${inf.amt}`;
-      ctx.font = '700 11.5px "Inter", "Noto Sans TC", sans-serif';
+      ctx.font = '700 11.5px "Noto Sans TC", sans-serif';
       ctx.textAlign = 'left';
 
-      // Crisp vector coin or electric bolt icon (zero emoji)
-      if (isGold) {
-        ctx.fillStyle = '#eab308';
-        ctx.strokeStyle = '#fef08a';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(-5, -4, 4.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#854d0e';
-        ctx.fillRect(-5.8, -6.4, 1.6, 4.8);
+      const ico = isGold ? goldIco : powerIco;
+      if (ico) {
+        ctx.drawImage(ico, -12, -11, 13, 13);
       } else {
-        ctx.fillStyle = '#60a5fa';
-        ctx.strokeStyle = '#dbeafe';
-        ctx.lineWidth = 0.8;
+        ctx.fillStyle = isGold ? '#d4a957' : '#8da9c4';
         ctx.beginPath();
-        ctx.moveTo(-4, -9.5);
-        ctx.lineTo(-8.5, -3.5);
-        ctx.lineTo(-5.2, -3.5);
-        ctx.lineTo(-6.5, 1.2);
-        ctx.lineTo(-1.2, -5.0);
-        ctx.lineTo(-4.4, -5.0);
-        ctx.closePath();
+        ctx.arc(-5, -4, 4, 0, Math.PI * 2);
         ctx.fill();
-        ctx.stroke();
       }
 
       ctx.fillStyle = 'rgba(8, 10, 14, 0.9)';
       ctx.fillText(label, 3, 0.5);
-      ctx.fillStyle = isGold ? '#fde047' : '#93c5fd';
+      ctx.fillStyle = isGold ? '#ebd299' : '#c7d9ea';
       ctx.fillText(label, 2, -0.5);
       ctx.restore();
     }
@@ -998,34 +1065,41 @@ export class GameRenderer {
       }
     }
 
-    // 10. Top-Right Minimap
-    if (state.modeState?.kind === 'swap_curse' && state.phase === 'hunt' && state.modeState.swapRemain <= 5) {
-      const pulse = 0.14 + 0.08 * Math.sin(state.elapsed * 10);
-      ctx.save();
-      ctx.strokeStyle = `rgba(167, 139, 250, ${(pulse + 0.35).toFixed(2)})`;
-      ctx.lineWidth = 8;
-      ctx.strokeRect(4, 4, vw - 8, vh - 8);
-      ctx.restore();
-    } else if (state.modeState?.kind === 'bounty_boss' && state.modeState.hornTimer > 0) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.42)';
-      ctx.lineWidth = 6;
-      ctx.strokeRect(3, 3, vw - 6, vh - 6);
-      ctx.restore();
-    } else if (state.modeState?.kind === 'infection' && state.modeState.surgeTimer > 0) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(52, 211, 153, 0.38)';
-      ctx.lineWidth = 6;
-      ctx.strokeRect(3, 3, vw - 6, vh - 6);
-      ctx.restore();
+    // 10. Subtle Vintage Edge Indicators & Top-Right Minimap
+    if (!this.lowPowerMode) {
+      if (state.modeState?.kind === 'swap_curse' && state.phase === 'hunt' && state.modeState.swapRemain <= 5) {
+        const pulse = 0.14 + 0.08 * Math.sin(state.elapsed * 10);
+        ctx.save();
+        ctx.strokeStyle = `rgba(176, 132, 168, ${(pulse + 0.30).toFixed(2)})`;
+        ctx.lineWidth = 7;
+        ctx.strokeRect(4, 4, vw - 8, vh - 8);
+        ctx.restore();
+      } else if ((state.modeState?.kind === 'bounty_boss' && state.modeState.hornTimer > 0) ||
+                 (state.modeState?.kind === 'blood_eclipse' && state.modeState.overloadTimer > 0)) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(218, 174, 78, 0.40)';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(3, 3, vw - 6, vh - 6);
+        ctx.restore();
+      } else if (state.modeState?.kind === 'infection' && state.modeState.surgeTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(94, 146, 114, 0.38)';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(3, 3, vw - 6, vh - 6);
+        ctx.restore();
+      }
     }
     if (state.modeState?.kind === 'traitor' && state.modeState.blackoutTimer > 0) {
       const pulse = 0.22 + 0.08 * Math.sin(state.elapsed * 8);
       ctx.save();
-      const grad = ctx.createRadialGradient(vw / 2, vh / 2, Math.min(vw, vh) * 0.25, vw / 2, vh / 2, Math.max(vw, vh) * 0.72);
-      grad.addColorStop(0, 'rgba(60, 8, 12, 0.08)');
-      grad.addColorStop(1, `rgba(130, 12, 22, ${(pulse + 0.22).toFixed(2)})`);
-      ctx.fillStyle = grad;
+      if (!this._blackoutGrad) {
+        const grad = ctx.createRadialGradient(vw / 2, vh / 2, Math.min(vw, vh) * 0.25, vw / 2, vh / 2, Math.max(vw, vh) * 0.72);
+        grad.addColorStop(0, 'rgba(60, 8, 12, 0.08)');
+        grad.addColorStop(1, 'rgba(130, 12, 22, 0.50)');
+        this._blackoutGrad = grad;
+      }
+      ctx.globalAlpha = 0.72 + pulse * 0.5;
+      ctx.fillStyle = this._blackoutGrad;
       ctx.fillRect(0, 0, vw, vh);
       ctx.restore();
     }
@@ -1363,7 +1437,7 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  drawBuilding(ctx, b, rState, canUpgrade, upPulse) {
+  drawBuilding(ctx, b, rState, canUpgrade, upPulse, state = null) {
     const px = b.tx * TILE_SIZE;
     const py = b.ty * TILE_SIZE;
     const cx = px + TILE_SIZE / 2;
@@ -1378,7 +1452,20 @@ export class GameRenderer {
       ctx.scale(popScale, popScale);
     }
     if (b.type === 'turret') {
-      ctx.rotate(b.angle);
+      let aimAngle = b.angle || 0;
+      if (state && state.phase === 'hunt' && !(b.stunTimer > 0)) {
+        const hasWatchtower = rState && rState.buildings && rState.buildings.some(x => x.type === 'watchtower');
+        const maxR = getTurretEffectiveStats(b.lv, b.branch).range * (hasWatchtower ? 1.22 : 1.0) * TILE_SIZE;
+        let bestD = maxR;
+        const hList = state.hunters || [];
+        for (let i = 0; i < hList.length; i++) {
+          const h = hList[i];
+          if (!h.alive || h.locked) continue;
+          const d = Math.hypot(h.x - cx, h.y - cy);
+          if (d <= bestD) { bestD = d; aimAngle = Math.atan2(h.y - cy, h.x - cx); }
+        }
+      }
+      ctx.rotate(aimAngle);
     }
     if (img) {
       ctx.drawImage(img, -TILE_SIZE * 0.47, -TILE_SIZE * 0.47, TILE_SIZE * 0.94, TILE_SIZE * 0.94);
@@ -1538,10 +1625,18 @@ export class GameRenderer {
       ctx.lineWidth = 2.5;
       ctx.strokeRect(-26, -26, 52, 52);
     }
+    if (h.frostTimer > 0) {
+      ctx.strokeStyle = 'rgba(155, 181, 201, 0.85)';
+      ctx.fillStyle = 'rgba(125, 154, 178, 0.16)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 32, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     const spriteKey = getHunterSpriteKey(h.lv);
     const img = this.images[spriteKey] || this.images.hunter;
-    const angleOffset = -Math.PI / 2;
 
     ctx.save();
     if (Math.cos(h.facing || 0) < -0.1) ctx.scale(-1, 1);
@@ -1562,7 +1657,7 @@ export class GameRenderer {
     ctx.textAlign = 'center';
     const statusTag = h.locked
       ? `禁錮 ${Math.ceil(prepTimer)}s`
-      : (h.stunTimer > 0 ? '定身中' : (h.rootTimer > 0 ? '受困中' : (h.healing ? '回血中' : '')));
+      : (h.stunTimer > 0 ? '定身中' : (h.rootTimer > 0 ? '受困中' : (h.frostTimer > 0 ? '冰緩中' : (h.healing ? '回血中' : ''))));
     const title = `${h.name} · ${getHunterTitle(h.lv)} Lv.${h.lv}${statusTag ? ' · ' + statusTag : ''}`;
     ctx.fillStyle = '#08090c';
     ctx.fillText(title, 1, -43);
@@ -1608,17 +1703,18 @@ export class GameRenderer {
       const hasAlive = ownerIds.some(id => (sleeperById ? sleeperById.get(id) : state.sleepers.find(s => s.id === id))?.alive);
       const msMini = state.modeState;
       const isMiniLure = (msMini?.kind === 'chaos_royale' || msMini?.kind === 'traitor') && msMini.lureRoomId === rState.id;
-      const isMiniBounty = msMini?.kind === 'chaos_royale' && msMini.bountyRoomId === rState.id;
+      const isMiniBounty = (msMini?.kind === 'chaos_royale' && msMini.bountyRoomId === rState.id) ||
+                           (msMini?.kind === 'gold_rush' && msMini.richestRoomId === rState.id);
       if (isMiniLure) {
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.72)';
+        ctx.fillStyle = 'rgba(196, 68, 68, 0.72)';
       } else if (isMiniBounty) {
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.68)';
+        ctx.fillStyle = 'rgba(218, 174, 78, 0.68)';
       } else if (isMine) {
         ctx.fillStyle = 'rgba(200, 162, 88, 0.58)';
       } else if (hasAlive) {
-        ctx.fillStyle = rState.isDuo ? 'rgba(96, 165, 250, 0.46)' : 'rgba(92, 130, 106, 0.45)';
+        ctx.fillStyle = rState.isDuo ? 'rgba(116, 152, 186, 0.50)' : 'rgba(92, 130, 106, 0.45)';
       } else if (rState.isDuo) {
-        ctx.fillStyle = 'rgba(96, 165, 250, 0.28)';
+        ctx.fillStyle = 'rgba(116, 152, 186, 0.28)';
       } else if (rState.hasGrave) {
         ctx.fillStyle = 'rgba(182, 148, 76, 0.35)';
       } else {
@@ -1681,6 +1777,16 @@ export class GameRenderer {
         ctx.lineWidth = 1.4;
         ctx.stroke();
       }
+    }
+
+    for (const pg of this.pings) {
+      const px = mx + pg.x * sx;
+      const py = my + pg.y * sy;
+      ctx.strokeStyle = pg.role === 'hunter' ? '#e06c6c' : '#ebd299';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5 + ((1 - pg.life / pg.maxLife) * 6 % 5), 0, Math.PI * 2);
+      ctx.stroke();
     }
 
     // Live camera viewport rectangle on minimap (draggable & clickable)

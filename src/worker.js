@@ -15,7 +15,12 @@ const MODE_PREFIX = {
   infection: 'I',
   bounty_boss: 'R',
   swap_curse: 'S',
+  blood_eclipse: 'E',
+  gold_rush: 'G',
+  iron_fortress: 'F',
 };
+
+const BRANCH_TO_CODE = { auto: 1, sniper: 2, cannon: 3, multi: 4, frost: 5 };
 
 // Unbiased cryptographic random integer in [0, max) using rejection sampling
 function cryptoRandInt(max) {
@@ -302,6 +307,14 @@ export class MatchmakerDO {
           name: m.name,
           role: 'sleeper',
         }));
+      } else if (modeCfg.isIronFortress) {
+        const { shuffled } = await drawTrueRandomHunter(seated);
+        const sleeperSlots = Math.min(2, Math.ceil(shuffled.length / 2));
+        humanPlayers = shuffled.map((m, idx) => ({
+          id: m.id,
+          name: m.name,
+          role: idx < sleeperSlots ? 'sleeper' : 'hunter',
+        }));
       } else {
         const validIds = new Set(seated.map(m => m.id));
         const voteCounts = new Map();
@@ -463,16 +476,16 @@ export class GameRoomDO {
     }
 
     const initSnap = this.engine.getSnapshot(pid);
-    const initialHashes = {};
-    for (const r of initSnap.rooms) {
-      initialHashes[r.id] = JSON.stringify(r);
+    const initialVers = {};
+    for (const r of this.engine.rooms) {
+      initialVers[r.id] = r._ver || 1;
     }
 
     const clientEntry = {
       ws: server,
       weak: prev ? prev.weak : false,
       lastEventSeq: this.engine.eventSeq,
-      roomHashes: initialHashes,
+      roomVers: initialVers,
       framesSent: 0,
       forceKeyframe: false,
       seenCids: prev ? prev.seenCids : [],
@@ -540,6 +553,13 @@ export class GameRoomDO {
           }
           if (res && !res.ok && res.reason) {
             server.send(JSON.stringify({ type: 'toast', text: res.reason }));
+          } else if (res && res.ok && msg.cmd.type !== 'move' && msg.cmd.type !== 'moveTo') {
+            // Immediate low-latency state flush for interactive commands (build/upgrade/skills/pings)
+            if (now - this.lastBroadcast >= 20) {
+              this.lastBroadcast = now;
+              this.broadcastSeq++;
+              try { this.broadcastState(false); } catch {}
+            }
           }
         }
       } catch {}
@@ -626,30 +646,94 @@ export class GameRoomDO {
 
   broadcastState(forceAll = false) {
     if (this.clients.size === 0) return;
-    const snap = this.engine.getSnapshot(null);
+    const eng = this.engine;
+    const allEvents = eng.events;
 
-    // Pre-hash each room once per broadcast for O(1) per-client delta diffing
-    const roomHashes = new Array(snap.rooms.length);
-    for (let i = 0; i < snap.rooms.length; i++) {
-      roomHashes[i] = JSON.stringify(snap.rooms[i]);
-    }
-    const allEvents = this.engine.events;
+    // Compact projectile tuples [id, x, y, lv, branchCode] cut projectile JSON bandwidth by ~60%
+    const compactProj = eng.projectiles.map(p => [
+      p.id,
+      Math.round(p.x),
+      Math.round(p.y),
+      p.lv,
+      p.branch ? (BRANCH_TO_CODE[p.branch] || 0) : 0,
+    ]);
 
-    // Shared compact base (omit duplicated `hunter` field; client reconstructs from `hunters[0]`)
     const base = {
-      gameMode: snap.gameMode,
-      aiDifficulty: snap.aiDifficulty,
-      elapsed: snap.elapsed,
-      prepTimer: snap.prepTimer,
-      phase: snap.phase,
-      winner: snap.winner,
-      winReason: snap.winReason,
-      sleepers: snap.sleepers,
-      hunters: snap.hunters,
-      minions: snap.minions,
-      clones: snap.clones,
-      drops: snap.drops,
-      projectiles: snap.projectiles,
+      seq: this.broadcastSeq,
+      gameMode: eng.gameMode,
+      aiDifficulty: eng.aiDifficulty,
+      elapsed: Math.round(eng.elapsed * 10) / 10,
+      prepTimer: Math.max(0, Math.round(eng.prepTimer * 10) / 10),
+      phase: eng.phase,
+      winner: eng.winner,
+      winReason: eng.winReason,
+      sleepers: eng.sleepers.map(s => ({
+        id: s.id,
+        name: s.name,
+        isAI: s.isAI,
+        alive: s.alive,
+        state: s.state,
+        roomId: s.roomId,
+        bedIdx: s.bedIdx,
+        x: Math.round(s.x),
+        y: Math.round(s.y),
+        facing: Math.round(s.facing * 100) / 100,
+        gold: Math.floor(s.gold),
+        power: Math.floor(s.power),
+        repairCd: Math.round(s.repairCd * 10) / 10,
+        invulnTimer: Math.round((s.invulnTimer || 0) * 10) / 10,
+        reviveCount: s.reviveCount || 0,
+        dmgMult: s.dmgMult ?? 1.0,
+      })),
+      hunters: eng.hunters.map(h => eng.serializeHunter(h)),
+      minions: eng.minions.map(m => ({
+        id: m.id,
+        sleeperId: m.sleeperId || null,
+        baseName: m.baseName || m.name.replace('·倀鬼', ''),
+        isHuman: !!m.isHuman,
+        name: m.name,
+        lv: m.lv,
+        xp: Math.floor(m.xp),
+        xpNext: m.xpNext,
+        x: Math.round(m.x),
+        y: Math.round(m.y),
+        facing: Math.round(m.facing * 100) / 100,
+        hp: Math.ceil(m.hp),
+        maxHp: m.maxHp,
+      })),
+      clones: eng.clones.map(c => ({
+        id: c.id,
+        name: c.name,
+        lv: c.lv,
+        x: Math.round(c.x),
+        y: Math.round(c.y),
+        facing: Math.round(c.facing * 100) / 100,
+        hp: Math.ceil(c.hp),
+        maxHp: c.maxHp,
+        ttl: Math.round(c.ttl * 10) / 10,
+        maxTtl: c.maxTtl,
+      })),
+      drops: eng.drops.map(d => ({
+        id: d.id,
+        type: d.type,
+        tx: d.tx,
+        ty: d.ty,
+        x: Math.round(d.x),
+        y: Math.round(d.y),
+        ttl: Math.ceil(d.ttl),
+      })),
+      pCompact: compactProj,
+    };
+
+    // Lazy per-room serialization cache: ONLY serialize rooms whose integer _ver actually changed!
+    const serializedRoomCache = new Map();
+    const getSerializedRoom = (r) => {
+      let sr = serializedRoomCache.get(r.id);
+      if (!sr) {
+        sr = eng.serializeRoom(r);
+        serializedRoomCache.set(r.id, sr);
+      }
+      return sr;
     };
 
     for (const [pid, c] of this.clients.entries()) {
@@ -661,7 +745,7 @@ export class GameRoomDO {
       if (!forceAll && c.weak && (this.broadcastSeq % 2 !== 0)) continue;
 
       c.framesSent++;
-      const sendFull = forceAll || c.forceKeyframe || (c.framesSent % 20 === 0);
+      const sendFull = forceAll || c.forceKeyframe || (c.framesSent % 100 === 0);
       c.forceKeyframe = false;
 
       const newEvents = allEvents.filter(e => e.seq > c.lastEventSeq);
@@ -669,34 +753,36 @@ export class GameRoomDO {
         c.lastEventSeq = newEvents[newEvents.length - 1].seq;
       }
 
-      const modeState = this.engine.serializeModeState(pid);
+      const modeState = eng.serializeModeState(pid);
       let wireState;
       if (sendFull) {
-        for (let i = 0; i < snap.rooms.length; i++) {
-          c.roomHashes[snap.rooms[i].id] = roomHashes[i];
-        }
+        const allRooms = eng.rooms.map(r => {
+          c.roomVers[r.id] = r._ver || 1;
+          return getSerializedRoom(r);
+        });
         wireState = {
           ...base,
           modeState,
-          rooms: snap.rooms,
+          rooms: allRooms,
           events: newEvents,
         };
       } else {
         const roomsDelta = [];
-        for (let i = 0; i < snap.rooms.length; i++) {
-          const rid = snap.rooms[i].id;
-          if (c.roomHashes[rid] !== roomHashes[i]) {
-            c.roomHashes[rid] = roomHashes[i];
-            roomsDelta.push(snap.rooms[i]);
+        for (let i = 0; i < eng.rooms.length; i++) {
+          const r = eng.rooms[i];
+          const v = r._ver || 1;
+          if (c.roomVers[r.id] !== v) {
+            c.roomVers[r.id] = v;
+            roomsDelta.push(getSerializedRoom(r));
           }
         }
         wireState = {
           ...base,
           modeState,
           delta: true,
-          roomsDelta,
           events: newEvents,
         };
+        if (roomsDelta.length > 0) wireState.roomsDelta = roomsDelta;
       }
 
       try {
@@ -727,7 +813,7 @@ export default {
       return new Response(JSON.stringify({
         ok: true,
         service: 'wusper-dormitory',
-        version: '20261228-13',
+        version: '20270102-1',
         modes: Object.keys(GAME_MODES),
       }), {
         headers: {
